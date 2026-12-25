@@ -1,0 +1,5 @@
+# Hook sites for Super Mario Galaxy, module main. Format: see nxrecomp/program.py load_sites.
+# main of v1.2.0 (build id 0B4724E22D51A00B3E608FB0A1357D3AF8228278).
+
+# the star pointer's screen position is in s4/s2, before the on-screen check and the store (smg/src/pointer.cpp)
+inline 71004ccf30

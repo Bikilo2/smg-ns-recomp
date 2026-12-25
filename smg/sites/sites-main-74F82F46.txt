@@ -1,0 +1,5 @@
+# Hook sites for Super Mario Galaxy, module main. Format: see nxrecomp/program.py load_sites.
+# Every address here belongs to v1.0.0 of this game.
+
+# the star pointer's screen position is in s1/s2, about to be stored (smg/src/pointer.cpp puts the mouse there)
+inline 71004c7f70

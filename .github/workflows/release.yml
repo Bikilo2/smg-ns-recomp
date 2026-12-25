@@ -1,0 +1,49 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+  # a manual run builds the AppImage but publishes nothing
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  appimage:
+    # everything compiles in a debian:12 container (the AppImage's glibc floor); the runner only needs podman
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the AppImage
+        run: |
+          set -eu
+          version=""
+          # the tag is the version: v1.2.3 builds 1.2.3, and the launcher compares releases with it
+          case "$GITHUB_REF" in refs/tags/v*) version="${GITHUB_REF_NAME#v}" ;; esac
+          tools/release/build-appimage.sh --container --out "$PWD/dist" --update-repo "$GITHUB_REPOSITORY" ${version:+--version "$version"}
+      # no compiler, no Python, no network: the launcher starts and the bundled compiler builds and runs a stand-in game.
+      # A failure stops the release, because the release job waits for this one.
+      - name: Smoke test the AppImage
+        run: tools/release/build-appimage.sh --smoke "$(ls "$PWD"/dist/*.AppImage)" debian:12 ubuntu:24.04
+      - uses: actions/upload-artifact@v4
+        with:
+          name: appimage
+          path: dist/*
+
+  release:
+    needs: appimage
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: appimage
+          path: dist
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
+          # a tag like v0.2.0-rc1 is a pre-release
+          prerelease: ${{ contains(github.ref_name, '-') }}

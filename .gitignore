@@ -1,0 +1,24 @@
+# Game data and everything derived from it: never tracked
+smg/game/
+smg/build/
+**/romfs/
+*.nup
+*.nsp
+*.xci
+prod.keys
+
+# Scratch, local toolchains, fetched sources
+work/
+third_party/nxrecomp/
+third_party/fefw-recomp/build/
+docs/internal/
+
+# Runtime-generated caches
+pipeline_cache.bin
+pipeline_keys.bin
+shader_order.txt
+
+__pycache__/
+*.pyc
+*.orig
+*.bak-*

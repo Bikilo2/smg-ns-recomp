@@ -1,0 +1,102 @@
+/*
+ * Theme tokens. Every colour, font, radius, spacing step, shadow and motion value the launcher uses
+ * is defined here and nowhere else. layout.css and components.css only reference var(--...).
+ * To re-theme, edit this file (or add a [data-theme="name"] block and set it on <html>).
+ *
+ * Background slot (behind everything):
+ *   image: set --bg-image: url("/themes/my-art.jpg");  (put the file in public/themes/)
+ *   video: in index.html, set the src of #bg-video and remove its "hidden" attribute.
+ *   --bg-overlay keeps text readable over art; lower its alpha for a brighter picture.
+ */
+
+:root {
+  color-scheme: light;
+
+  /* surfaces: sky blue, with the cards a shade lighter so they lift off the page */
+  --color-bg: #bfe3f7;
+  --color-surface: #d9eefb;
+  --color-surface-raised: #eef8fe;
+  --color-surface-sunken: #a5d3ec;
+  --color-border: #8ec4e2;
+  --color-border-strong: #6aa6c9;
+
+  /* text: deep navy ink, which is what reads on a light blue page */
+  --color-text: #0c2b40;
+  --color-text-dim: #3d6480;
+  --color-text-faint: #6b8fa8;
+
+  /* brand and state: cherry red, the colour the app icon sets its monogram in */
+  --color-accent: #d0244c;
+  --color-accent-strong: #b01b3f;
+  --color-on-accent: #fff5f7;
+  --color-ok: #1a7f6b;
+  --color-warn: #a35c06;
+  --color-danger: #c0273c;
+  --color-focus: #1667c4;
+
+  /* background slot */
+  --bg-image: none;
+  --bg-size: cover;
+  --bg-position: center;
+  --bg-overlay: rgba(191, 227, 247, 0.86);
+
+  /* type */
+  --font-ui: "Segoe UI Variable Text", "Segoe UI", Inter, "Noto Sans", Cantarell, Ubuntu, Roboto, system-ui, -apple-system, sans-serif;
+  --font-display: "Segoe UI Variable Display", "Segoe UI", Inter, "Noto Sans", Cantarell, Ubuntu, Roboto, system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", Consolas, "JetBrains Mono", "DejaVu Sans Mono", "Courier New", monospace;
+  --font-size-xs: 0.75rem;
+  --font-size-sm: 0.8125rem;
+  --font-size-md: 0.9375rem;
+  --font-size-lg: 1.125rem;
+  --font-size-xl: 1.5rem;
+  --font-size-hero: 2.25rem;
+  --font-weight-normal: 400;
+  --font-weight-medium: 500;
+  --font-weight-bold: 650;
+  --line-height: 1.5;
+
+  /* shape and space */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 18px;
+  --radius-pill: 999px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --icon-size: 18px;
+  --icon-stroke: 2;
+
+  /* depth and motion */
+  --shadow-card: 0 1px 2px rgba(12, 43, 64, 0.10), 0 8px 24px rgba(12, 43, 64, 0.08);
+  --shadow-pop: 0 12px 40px rgba(12, 43, 64, 0.18);
+  --transition: 140ms ease;
+}
+
+/* Dark theme (the default, set on <html> in index.html): deep slate surfaces, the same cherry accent
+   lifted a step so it keeps its contrast on a dark page. */
+[data-theme="dark"] {
+  color-scheme: dark;
+  --color-bg: #0f141b;
+  --color-surface: #171e28;
+  --color-surface-raised: #1f2833;
+  --color-surface-sunken: #0b0f15;
+  --color-border: #2a3543;
+  --color-border-strong: #3d4c5f;
+  --color-text: #e6edf5;
+  --color-text-dim: #a3b2c4;
+  --color-text-faint: #75869b;
+  --color-accent: #ef3d68;
+  --color-accent-strong: #ff5a82;
+  --color-on-accent: #fff5f7;
+  --color-ok: #3ddbb0;
+  --color-warn: #f0b04a;
+  --color-danger: #ff6b7f;
+  --color-focus: #6aa9ff;
+  --bg-overlay: rgba(15, 20, 27, 0.88);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.4), 0 10px 30px rgba(0, 0, 0, 0.28);
+  --shadow-pop: 0 16px 48px rgba(0, 0, 0, 0.55);
+}
