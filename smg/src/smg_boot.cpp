@@ -22,6 +22,7 @@
 #include "nxrt/runtime.h"
 
 #include "movie.h"
+#include "png.h"
 #include "pointer.h"
 #include "resolution.h"
 #include "smg_modules.h"
@@ -217,6 +218,7 @@ extern "C" int smg_rt_main(int argc, char** argv, const SmgModule* modules, int 
     smg::autosave::start();
     smg::pointer::install();
     smg::resolution::install(info.version);
+    smg::png::install(info.version);
     if (!nxrt::module_link_all()) die("linking the modules failed (see the log)");
 
     const uint32_t h = nxrt::kernel::main_thread_adopt(1u << 20, "main");

@@ -32,3 +32,5 @@ inline 710001d984
 inline 710009ba80
 inline 710005088c
 inline 7100138c10
+entryhook 710055ff40
+entryhook 71005600b0

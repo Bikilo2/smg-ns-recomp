@@ -209,20 +209,22 @@ mod tests {
         }
     }
 
-    /// resolution.cpp and the site lists name the same addresses; a hook without its site would never run.
+    /// The hook tables and the site lists name the same addresses; a hook without its site would never run.
     #[test]
-    fn the_resolution_hooks_and_their_sites_agree() {
+    fn the_hook_tables_and_their_sites_agree() {
         let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let read = |p: &str| fs::read_to_string(repo.join(p)).unwrap_or_else(|e| panic!("{p}: {e}"));
-        let source = read("smg/src/resolution.cpp");
-        // the table's rows: {v1.0.0, v1.2.0, v1.3.1, hook}
-        let rows: Vec<Vec<&str>> = source.lines().filter_map(|l| l.trim().strip_prefix("{0x")).map(|l| l.split(", ").collect()).collect();
-        assert!(!rows.is_empty());
-        for (column, short) in ["74F82F46", "0B4724E2", "9D08CADC"].iter().enumerate() {
-            let sites = read(&format!("smg/sites/sites-main-{short}.txt"));
-            for row in &rows {
-                let site = row[column].trim_start_matches("0x");
-                assert!(sites.lines().any(|l| l == format!("inline {site}")), "sites-main-{short}.txt lacks {site}");
+        for (source, kind) in [("smg/src/resolution.cpp", "inline"), ("smg/src/png.cpp", "entryhook")] {
+            let source = read(source);
+            // the tables' rows: {v1.0.0, v1.2.0, v1.3.1, hook}
+            let rows: Vec<Vec<&str>> = source.lines().filter_map(|l| l.trim().strip_prefix("{0x")).map(|l| l.split(", ").collect()).collect();
+            assert!(!rows.is_empty());
+            for (column, short) in ["74F82F46", "0B4724E2", "9D08CADC"].iter().enumerate() {
+                let sites = read(&format!("smg/sites/sites-main-{short}.txt"));
+                for row in &rows {
+                    let site = row[column].trim_start_matches("0x");
+                    assert!(sites.lines().any(|l| l == format!("{kind} {site}")), "sites-main-{short}.txt lacks {site}");
+                }
             }
         }
     }
