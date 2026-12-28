@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// PNG's Paeth filter (RFC 2083 section 6.6), undone in place.
+// PNG's Average and Paeth filters (RFC 2083 sections 6.5 and 6.6), undone in place.
 #pragma once
 
 #include <cstddef>
@@ -22,6 +22,13 @@ inline void unfilter_paeth(uint8_t* row, const uint8_t* above, size_t bytes) {
             corner[k] = b;
         }
     }
+}
+
+template <int Bpp>
+inline void unfilter_average(uint8_t* row, const uint8_t* above, size_t bytes) {
+    int left[Bpp] = {};
+    for (size_t i = 0; i + Bpp <= bytes; i += Bpp)
+        for (int k = 0; k < Bpp; k++) left[k] = row[i + k] = static_cast<uint8_t>(row[i + k] + (left[k] + above[i + k]) / 2);
 }
 
 }  // namespace smg::png

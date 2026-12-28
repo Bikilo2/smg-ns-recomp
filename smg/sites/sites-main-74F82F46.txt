@@ -34,3 +34,7 @@ inline 71000567dc
 inline 7100135d50
 entryhook 71005582e0
 entryhook 7100558450
+entryhook 7100558200
+entryhook 7100558290
+entryhook 710055c590
+entryhook 71005601a0
