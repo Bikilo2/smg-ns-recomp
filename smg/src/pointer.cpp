@@ -9,6 +9,7 @@
 // mouse moves a virtual pad (yaw left/right, pitch up/down, relative to lying flat; x right, y away from the player, z up),
 // and a hook replaces the screen position the game computed from it with the cursor's, which makes the two match.
 #include "pointer.h"
+#include "fit.h"
 
 #include <algorithm>
 #include <atomic>
@@ -26,7 +27,7 @@ using namespace nxrt::hid;
 
 constexpr float kDegrees = 3.14159265f / 180.0f;
 constexpr float kTurn = 2.0f * 3.14159265f;
-constexpr float kHalfWidth = 25.0f * kDegrees;   // the virtual pad's turn from the middle of the window to its side edge
+constexpr float kHalfWidth = 25.0f * kDegrees;   // the virtual pad's turn from the middle of the picture to its side edge
 // sites/sites-main-*.txt. v1.0.0: before "stp s1, s2, [x20]" of the pointer calculation; s0 and s4 are checked for "off
 // screen" after it. v1.2.0 compiled it differently: before the check, x in s4 (and |x| in s1), y in s2 (and |y| in s0).
 // v1.3.1 has the same instructions as v1.2.0 there.
@@ -35,7 +36,7 @@ constexpr uint64_t kPositionStore120 = 0x71004ccf30;
 constexpr uint64_t kPositionStore131 = 0x71004cce50;
 constexpr float kStickSpeed = 1.4f;    // window half-widths per second, stick fully pushed
 constexpr float kStickZone = 0.18f;
-std::atomic<float> g_x{0}, g_y{0};   // the cursor, -1..1 across the window, y down
+std::atomic<float> g_x{0}, g_y{0};   // the cursor, -1..1 across the picture, y down
 std::atomic<bool> g_active{false};   // the cursor is ours, not the game's
 bool g_stick_points = false;          // the right stick moves the pointer, not the camera
 bool g_mouse_has_it = true;
@@ -84,7 +85,8 @@ void apply(NpadInput& pad) {
     SDL_Window** windows = SDL_GetWindows(&count);   // the size without the mouse being over it
     if (windows && count > 0) SDL_GetWindowSize(windows[0], &w, &h);
     SDL_free(windows);
-    const float aspect = w > 0 && h > 0 ? static_cast<float>(w) / h : 16.0f / 9.0f;
+    const float aspect = 16.0f / 9.0f;   // the game's picture, with black bars around it in a window of another shape
+    const Fit picture = fit_picture(w, h, 16, 9);
 
     // the gamepad: the two stick clicks are ours
     const uint64_t pressed = pad.buttons & ~g_buttons_before;
@@ -123,8 +125,8 @@ void apply(NpadInput& pad) {
         g_x = std::clamp(g_x + stick_x * scale, -1.0f, 1.0f);
         g_y = std::clamp(g_y + stick_y * scale * aspect, -1.0f, 1.0f);   // the same speed on screen both ways
     } else if (g_mouse_has_it && over) {
-        g_x = std::clamp(2 * x / w - 1, -1.0f, 1.0f);
-        g_y = std::clamp(2 * y / h - 1, -1.0f, 1.0f);
+        g_x = std::clamp(2 * (x - picture.x) / picture.w - 1, -1.0f, 1.0f);   // over a bar: at the edge
+        g_y = std::clamp(2 * (y - picture.y) / picture.h - 1, -1.0f, 1.0f);
     }
     if (g_mouse_has_it && over) {
         if (held & SDL_BUTTON_LMASK) pad.buttons |= btn(kBtnA);

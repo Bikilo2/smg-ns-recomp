@@ -30,6 +30,40 @@ fn current(save: &Path) -> Option<PathBuf> {
     found.into_iter().next()
 }
 
+/// `seconds` since 1970 as a folder name, in UTC: `2026-12-28_19-05-33`.
+fn stamp(seconds: u64) -> String {
+    let (day, rest) = (seconds / 86400, seconds % 86400);
+    // days to a calendar date (the civil-from-days method), for years that start in March
+    let z = day + 719_468;
+    let era = z / 146_097;
+    let of_era = z - era * 146_097;
+    let year_of_era = (of_era - of_era / 1460 + of_era / 36_524 - of_era / 146_096) / 365;
+    let of_year = of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let mp = (5 * of_year + 2) / 153;
+    let (d, m) = (of_year - (153 * mp + 2) / 5 + 1, if mp < 10 { mp + 3 } else { mp - 9 });
+    let year = year_of_era + era * 400 + u64::from(m <= 2);
+    format!("{year}-{m:02}-{d:02}_{:02}-{:02}-{:02}", rest / 3600, rest / 60 % 60, rest % 60)
+}
+
+/// Copies the save the game has now into a folder of its own in `backups` and returns that folder.
+pub fn backup(save: &Path, backups: &Path, seconds: u64) -> Result<PathBuf, String> {
+    let now = current(save).ok_or("noSaveYet")?;
+    fs::create_dir_all(backups).map_err(|e| e.to_string())?;
+    let name = format!("backup-{}", stamp(seconds));
+    let mut dir = backups.join(&name);
+    let mut n = 1;
+    // never over an earlier one, also not two within a second
+    while let Err(e) = fs::create_dir(&dir) {
+        if e.kind() != std::io::ErrorKind::AlreadyExists {
+            return Err(e.to_string());
+        }
+        n += 1;
+        dir = backups.join(format!("{name}_{n}"));
+    }
+    fs::copy(&now, dir.join(FILE)).map_err(|e| e.to_string())?;
+    Ok(dir)
+}
+
 /// Imports the save under `source` into `save`, keeping the old one in `backup`.
 pub fn import(source: &Path, save: &Path, backup: &Path) -> Result<(), String> {
     let mut found = Vec::new();
@@ -54,6 +88,28 @@ pub fn import(source: &Path, save: &Path, backup: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn backups_are_dated_and_never_overwritten() {
+        assert_eq!(stamp(0), "1970-01-01_00-00-00");
+        assert_eq!(stamp(951_827_696), "2000-02-29_12-34-56");
+        let tmp = std::env::temp_dir().join(format!("smg-launcher-backup-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let (save, backups) = (tmp.join("save"), tmp.join("backups"));
+        assert_eq!(backup(&save, &backups, 0), Err("noSaveYet".into()));
+        let slot = save.join("account/uid/MarioGalaxy");
+        fs::create_dir_all(&slot).unwrap();
+        fs::write(slot.join(FILE), "one").unwrap();
+        let first = backup(&save, &backups, 0).unwrap();
+        fs::write(slot.join(FILE), "two").unwrap();
+        let second = backup(&save, &backups, 0).unwrap();
+        assert_ne!(first, second);
+        assert_eq!(fs::read_to_string(first.join(FILE)).unwrap(), "one");
+        // what a backup holds comes back through the import
+        assert_eq!(import(&first, &save, &tmp.join("before")), Ok(()));
+        assert_eq!(fs::read_to_string(slot.join(FILE)).unwrap(), "one");
+        fs::remove_dir_all(tmp).unwrap();
+    }
 
     #[test]
     fn replaces_the_save_and_keeps_the_old_one() {

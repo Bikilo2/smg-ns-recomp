@@ -81,6 +81,8 @@ export async function render(el, ctx) {
           <div class="row wrap" style="margin-top: var(--space-4)">
             <button class="btn" data-open="runDir">${icon('folder-open')}${esc(t('play.openRunFolder'))}</button>
             <button class="btn" data-open="saveDir">${icon('save')}${esc(t('play.openSaveFolder'))}</button>
+            <button class="btn" id="backup-save" title="${esc(t('play.backupSaveHint'))}">${icon('archive')}${esc(t('play.backupSave'))}</button>
+            <button class="btn" id="restore-save" title="${esc(t('play.restoreSaveHint'))}" ${running ? 'disabled' : ''}>${icon('archive-restore')}${esc(t('play.restoreSave'))}</button>
             <button class="btn" id="import-saves" title="${esc(t('play.importSavesHint'))}" ${running ? 'disabled' : ''}>${icon('file-up')}${esc(t('play.importSaves'))}</button>
             ${steam.available ? `<button class="btn" id="add-steam" title="${esc(t('play.addToSteamHint'))}" ${setup.complete && dump?.ok && !addingSteam ? '' : 'disabled'}>${icon(addingSteam ? 'loader-circle' : 'gamepad-2', addingSteam ? 'spin' : '')}${esc(t(steam.added ? 'play.updateSteam' : 'play.addToSteam'))}</button>` : ''}
           </div>
@@ -103,16 +105,22 @@ export async function render(el, ctx) {
     el.querySelector('#record')?.addEventListener('click', () =>
       api('start_report').then(() => toast(t('play.recordStarted'), '', 8000)).catch((e) => toast(errText(e), 'error')),
     );
-    el.querySelector('#import-saves').addEventListener('click', async () => {
-      const folder = await api('pick_folder', { title: t('play.importSavesTitle'), start: null });
+    // a backup comes back the same way a save from elsewhere comes in
+    const takeSave = async (title, start, done) => {
+      const folder = await api('pick_folder', { title: t(title), start });
       if (!folder) return;
       try {
-        const backup = await api('import_saves', { path: folder });
-        toast(`${t('play.importDone')} ${backup}`, 'ok', 12000);
+        const old = await api('import_saves', { path: folder });
+        toast(`${t(done)} ${old}`, 'ok', 12000);
       } catch (e) {
         toast(errText(e), 'error');
       }
-    });
+    };
+    el.querySelector('#import-saves').addEventListener('click', () => takeSave('play.importSavesTitle', null, 'play.importDone'));
+    el.querySelector('#restore-save').addEventListener('click', () => takeSave('play.restoreSaveTitle', ov.backups_dir, 'play.restoreDone'));
+    el.querySelector('#backup-save').addEventListener('click', () =>
+      api('backup_save').then((dir) => toast(`${t('play.backupDone')} ${dir}`, 'ok', 12000)).catch((e) => toast(errText(e), 'error')),
+    );
     el.querySelector('#add-steam')?.addEventListener('click', async () => {
       addingSteam = true;
       draw();

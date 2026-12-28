@@ -11,6 +11,12 @@ const SECTIONS = [
     { id: 'resolution', type: 'select', label: 'settings.resolution.label', hint: 'settings.resolution.hint',
       options: [['', '1920x1080'], ['1440p', '2560x1440'], ['2160p', '3840x2160 (4K)']] },
   ] },
+  { title: 'settings.sec.saves', icon: 'archive', fields: [
+    { id: 'autosave_minutes', type: 'select', label: 'settings.autosave.label', hint: 'settings.autosave.hint',
+      options: [['', '-'], ['1', '1 min'], ['5', '5 min'], ['10', '10 min'], ['15', '15 min'], ['30', '30 min']] },
+    { id: 'autosave_keep', type: 'select', label: 'settings.autosaveKeep.label', hint: 'settings.autosaveKeep.hint',
+      options: [['5', '5'], ['', '10'], ['20', '20'], ['50', '50']] },
+  ] },
   { title: 'settings.sec.diagnostics', icon: 'terminal', fields: [
     { id: 'trace_vulkan', type: 'toggle', label: 'settings.trace.label', hint: 'settings.trace.hint' },
     { id: 'validation', type: 'toggle', label: 'settings.validation.label', hint: 'settings.validation.hint' },

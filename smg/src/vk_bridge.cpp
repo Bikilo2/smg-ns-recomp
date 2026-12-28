@@ -4,6 +4,7 @@
 // Handled by hand: what differs between a Switch and a desktop (surface, extensions, pipeline cache) and what would hand
 // guest code pointers to the host (allocation callbacks, debug chains).
 #include "vk_bridge.h"
+#include "fit.h"
 #include "pad.h"
 #include "picker.h"
 
@@ -146,6 +147,8 @@ struct Chain {
     std::vector<VkImage> shown;        // the window's images
     std::vector<VkSemaphore> ready;    // one for each of them: copied, can be shown
     VkExtent2D window_extent{};
+    bool shaped = false;               // the swapchain's size follows the window's shape
+    VkExtent2D limit{};
     std::vector<VkImage> images;       // the game's images
     std::vector<VkDeviceMemory> memory;
     uint32_t next = 0;
@@ -166,6 +169,7 @@ struct Chain {
     uint64_t panel_version = 0;
 } g_chain;
 std::atomic<int32_t> g_crop[4];   // x, y, width, height; width 0: no crop
+std::atomic<uint64_t> g_window_size{0};   // in pixels, width in the high half; the window's thread keeps it
 std::mutex g_queue_mu;            // the bridge submits on the game's queue too
 
 #define VKF(name) host<PFN_##name>(#name)
@@ -227,13 +231,30 @@ void begin(VkCommandBuffer cb) {
     VKF(vkBeginCommandBuffer)(cb, &bi);
 }
 
-// (Re)builds the window's swapchain. The size the game asked for is kept unless the surface has one of its own.
+// The size for the window's swapchain where the surface has none of its own (Wayland): the desktop scales whatever it gets to
+// the window, so it gets the window's shape, just large enough to hold the game's picture unscaled. The rest stays black.
+VkExtent2D window_shape(VkExtent2D limit) {
+    const VkExtent2D game = g_chain.info.imageExtent;
+    const uint64_t size = g_window_size;
+    const uint64_t w = size >> 32, h = size & 0xFFFFFFFFu;
+    if (!w || !h) return game;
+    VkExtent2D e = game;
+    if (w * game.height > h * game.width) e.width = static_cast<uint32_t>((game.height * w + h / 2) / h);
+    else e.height = static_cast<uint32_t>((game.width * h + w / 2) / w);
+    if (e.width <= game.width + 2) e.width = game.width;
+    if (e.height <= game.height + 2) e.height = game.height;
+    return {std::min(e.width, limit.width), std::min(e.height, limit.height)};
+}
+
+// (Re)builds the window's swapchain: the surface's own size, or the one window_shape() picks.
 VkResult make_window_swapchain() {
     Chain& t = g_chain;
     VkSwapchainCreateInfoKHR ci = t.info;
     VkSurfaceCapabilitiesKHR caps{};
     if (const VkResult r = VKF(vkGetPhysicalDeviceSurfaceCapabilitiesKHR)(t.physical, ci.surface, &caps); r != VK_SUCCESS) return r;
-    if (caps.currentExtent.width != UINT32_MAX) ci.imageExtent = caps.currentExtent;
+    t.shaped = caps.currentExtent.width == UINT32_MAX;
+    t.limit = caps.maxImageExtent;
+    ci.imageExtent = t.shaped ? window_shape(t.limit) : caps.currentExtent;
     if (!ci.imageExtent.width || !ci.imageExtent.height) return VK_NOT_READY;   // minimised
     ci.oldSwapchain = t.window;
     VkSwapchainKHR made = VK_NULL_HANDLE;
@@ -363,11 +384,19 @@ void record_copy(Chain::Slot& p, VkImage from, VkImage to) {
     begin(p.cb);
     barrier(p.cb, from, kGameLayout, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
     barrier(p.cb, to, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+    const smg::Fit at = smg::fit_picture(out_width, out_height, width, height);
+    if (at.w != out_width || at.h != out_height) {
+        const VkClearColorValue black{{0.0f, 0.0f, 0.0f, 1.0f}};
+        const VkImageSubresourceRange all{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        VKF(vkCmdClearColorImage)(p.cb, to, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &all);
+        barrier(p.cb, to, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+    }
     VkImageBlit r{};
     r.srcSubresource = r.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
     r.srcOffsets[0] = {x, y, 0};
     r.srcOffsets[1] = {x + w, y + h, 1};
-    r.dstOffsets[1] = {out_width, out_height, 1};
+    r.dstOffsets[0] = {at.x, at.y, 0};
+    r.dstOffsets[1] = {at.x + at.w, at.y + at.h, 1};
     VKF(vkCmdBlitImage)(p.cb, from, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, to, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &r,
                         VK_FILTER_LINEAR);
     if (list) {
@@ -390,6 +419,10 @@ VkResult show(VkQueue queue, VkImage image, uint32_t wait_count, const VkSemapho
     Chain& t = g_chain;
     Chain::Slot& p = t.slots[t.slot];
     VKF(vkWaitForFences)(t.device, 1, &p.done, VK_TRUE, UINT64_MAX);
+    if (t.shaped && t.window) {   // resized, or full screen on a display of another shape
+        const VkExtent2D want = window_shape(t.limit);
+        if (want.width != t.window_extent.width || want.height != t.window_extent.height) rebuild_window_swapchain();
+    }
     VkResult r = VK_ERROR_OUT_OF_DATE_KHR;
     uint32_t index = 0;
     for (int attempt = 0; attempt < 3 && r == VK_ERROR_OUT_OF_DATE_KHR; attempt++) {
@@ -841,6 +874,9 @@ bool open_window() {
                 if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_F11 && !e.key.repeat)
                     SDL_SetWindowFullscreen(g_window, !(SDL_GetWindowFlags(g_window) & SDL_WINDOW_FULLSCREEN));
             }
+            int width = 0, height = 0;
+            if (SDL_GetWindowSizeInPixels(g_window, &width, &height))
+                g_window_size = static_cast<uint64_t>(width) << 32 | static_cast<uint32_t>(height);
             smg::pad::update();
         }
     }).detach();

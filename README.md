@@ -15,7 +15,7 @@
 | Progress | Boots, films play as expected, and several levels have been played; the game has not been played through |
 | Cutscenes | VP9 films decoded on the GPU (Vulkan Video, or NVDEC on NVIDIA), with libvpx on the CPU as fallback |
 | Resolution | 1920x1080; 2560x1440 or 3840x2160 under **Settings → Graphics → Resolution** |
-| Controls | First gamepad as player 1. Star pointer with the gamepad alone (click the right stick, see below) or with the mouse (left button A, right button ZR). F11 switches full screen on and off |
+| Controls | First gamepad as player 1. Star pointer with the gamepad alone (click the right stick, see below) or with the mouse (left button A, right button ZR). F11 switches full screen on and off. In a window that is not 16:9 the picture gets black bars |
 
 ### Playing with a gamepad only
 
@@ -24,6 +24,14 @@ The game needs its star pointer, already to choose a save file. **Click the righ
 ### Language
 
 The game follows the launcher's interface language (English or German). While none has been chosen, it follows the system's language.
+
+### Mods
+
+A mod is a folder in `~/.local/share/SMGRecomp/mods/` (**Open mods folder** on the launcher's Mods tab, where each mod can be switched off) that replaces game files: `<mod name>/romfs/` holds files under the same paths as in the game's `romfs/`. Mods apply at the next start. With two mods changing one file, the folder that comes first in the alphabet wins. No mods come with this project.
+
+### Save backups
+
+**Back up save** on the Play page keeps a dated copy of the save as it is now; **Restore backup** puts one back and keeps the save it replaces. Under **Settings → Saves** the game can also copy the save every few minutes while it runs and keep the last few copies.
 
 ### amiibo
 

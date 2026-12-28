@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Launcher for the Super Mario Galaxy recompilation: point it at your dump, set the game up, play.
 
+mod mods;
 mod amiibo;
 mod desktop;
 mod appimage;
@@ -47,6 +48,16 @@ struct Config {
     skip_update_check: bool,
     /// "1440p" or "2160p" instead of the game's 1080p (smg/src/resolution.cpp; not for every version of the game).
     resolution: String,
+    /// Copies of the save while the game runs, every so many minutes ("" for none), and how many stay ("" for 10).
+    autosave_minutes: String,
+    autosave_keep: String,
+}
+
+/// The variables that turn the copies on (smg/src/autosave.cpp). Numbers only: they also go into a shell script.
+fn autosave_env(config: &Config) -> Vec<(&'static str, u32)> {
+    let Ok(minutes @ 1..) = config.autosave_minutes.parse::<u32>() else { return Vec::new() };
+    let keep = config.autosave_keep.parse::<u32>().ok().filter(|&n| n > 0).unwrap_or(10);
+    vec![("SMG_AUTOSAVE_MINUTES", minutes), ("SMG_AUTOSAVE_KEEP", keep)]
 }
 
 #[derive(Default, Clone, Serialize)]
@@ -161,6 +172,7 @@ struct Overview {
     exe_exists: bool,
     run_dir: PathBuf,
     save_dir: PathBuf,
+    backups_dir: PathBuf,
     /// The game version the build was made from.
     built_version: Option<String>,
 }
@@ -175,6 +187,7 @@ fn get_overview(app: AppHandle) -> Result<Overview, String> {
         exe,
         run_dir: run_dir(&repo),
         save_dir: save_dir(&app)?,
+        backups_dir: backups_dir(&app)?,
         built_version: game::built_version(&repo),
     })
 }
@@ -574,6 +587,9 @@ fn game_command(repo: &Path, config: &Config) -> Result<Command, String> {
     if let Some(resolution) = game_resolution(&config.resolution) {
         c.env("SMG_RESOLUTION", resolution);
     }
+    for (name, value) in autosave_env(config) {
+        c.env(name, value.to_string());
+    }
     if config.trace_vulkan {
         c.env("SMG_VK_TRACE", "1");
     }
@@ -668,6 +684,41 @@ fn import_saves(app: AppHandle, state: Shared, path: PathBuf) -> Result<PathBuf,
     let backup = save.with_file_name("save_backups").join(format!("before-import-{stamp}"));
     saves::import(&path, &save, &backup)?;
     Ok(backup)
+}
+
+fn backups_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    Ok(save_dir(app)?.with_file_name("save_backups"))
+}
+
+#[tauri::command]
+fn backup_save(app: AppHandle) -> Result<PathBuf, String> {
+    let seconds = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    saves::backup(&save_dir(&app)?, &backups_dir(&app)?, seconds)
+}
+
+// ----- mods
+
+/// The folder the game reads and the one mods are moved to when switched off, both beside the saves.
+fn mod_dirs(app: &AppHandle) -> Result<(PathBuf, PathBuf), String> {
+    let save = save_dir(app)?;
+    Ok((save.with_file_name("mods"), save.with_file_name("mods_disabled")))
+}
+
+#[tauri::command]
+fn list_mods(app: AppHandle) -> Result<Vec<mods::Mod>, String> {
+    let (on, off) = mod_dirs(&app)?;
+    Ok(mods::list(&on, &off))
+}
+
+#[tauri::command]
+fn set_mod(app: AppHandle, state: Shared, name: String, enabled: bool) -> Result<(), String> {
+    // the same lock as Play: the game reads the folder while it starts
+    let _status = state.game.lock().unwrap();
+    if game::running() {
+        return Err("gameRunning".into());
+    }
+    let (on, off) = mod_dirs(&app)?;
+    mods::set(&on, &off, &name, enabled)
 }
 
 // ----- updates
@@ -789,6 +840,12 @@ fn open_path(app: AppHandle, which: String) -> Result<(), String> {
         "runDir" => run_dir(&repo),
         "saveDir" => save_dir(&app)?,
         "reports" => repo.join("work/reports"),
+        // where the game looks (smg_boot.cpp): beside the saves
+        "modsDir" => {
+            let dir = save_dir(&app)?.with_file_name("mods");
+            fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            dir
+        }
         "amiiboDir" => {
             let dir = amiibo::game_dir();
             fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -830,8 +887,9 @@ fn write_start_script(repo: &Path, dump: &Path, config: &Config) -> Result<PathB
     let script = start_script(repo);
     fs::create_dir_all(run_dir(repo)).map_err(|e| e.to_string())?;
     let text = format!(
-        "#!/bin/sh\ncd {} && {}{}NXRT_AMIIBO_DIR={} exec {} --exefs {} --romfs {}\n",
+        "#!/bin/sh\ncd {} && {}{}{}NXRT_AMIIBO_DIR={} exec {} --exefs {} --romfs {}\n",
         quote(run_dir(repo)),
+        autosave_env(config).iter().map(|(k, v)| format!("{k}={v} ")).collect::<String>(),
         game_resolution(&config.resolution).map(|r| format!("SMG_RESOLUTION={r} ")).unwrap_or_default(),
         game_language(&config.lang).map(|l| format!("NXRT_SYSTEM_LANGUAGE={l} ")).unwrap_or_default(),
         quote(amiibo::game_dir()),
@@ -902,7 +960,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             get_config, save_config, get_overview, validate_dump, pick_folder, pick_nup, import_nup, setup_status,
             start_setup, cancel_setup, game_status, play, open_path, steam_status, add_to_steam, start_report, import_saves,
-            check_update, update_status, start_update, restart_launcher, open_project_page, amiibo_status, amiibo_choose
+            list_mods, set_mod, backup_save, check_update, update_status, start_update, restart_launcher, open_project_page, amiibo_status, amiibo_choose
         ])
         .setup(move |app| {
             if play_now {

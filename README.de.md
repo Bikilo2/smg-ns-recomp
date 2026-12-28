@@ -15,7 +15,7 @@
 | Fortschritt | Startet, die Filme laufen wie erwartet, und mehrere Level wurden gespielt; durchgespielt wurde das Spiel noch nicht |
 | Zwischensequenzen | VP9-Filme werden auf der GPU dekodiert (Vulkan Video, bei NVIDIA auch NVDEC), mit libvpx auf der CPU als Rückfall |
 | Auflösung | 1920x1080; 2560x1440 oder 3840x2160 unter **Einstellungen → Grafik → Auflösung** |
-| Steuerung | Erstes Gamepad als Spieler 1. Sternenzeiger allein mit dem Gamepad (Klick auf den rechten Stick, siehe unten) oder mit der Maus (linke Taste A, rechte Taste ZR). F11 schaltet den Vollbildmodus ein und aus |
+| Steuerung | Erstes Gamepad als Spieler 1. Sternenzeiger allein mit dem Gamepad (Klick auf den rechten Stick, siehe unten) oder mit der Maus (linke Taste A, rechte Taste ZR). F11 schaltet den Vollbildmodus ein und aus. In einem Fenster, das nicht 16:9 ist, bekommt das Bild schwarze Balken |
 
 ### Nur mit dem Gamepad spielen
 
@@ -24,6 +24,14 @@ Das Spiel braucht den Sternenzeiger, schon zur Wahl des Spielstands. **Ein Klick
 ### Sprache
 
 Das Spiel folgt der Oberflächensprache des Launchers (Deutsch oder Englisch). Solange keine gewählt wurde, folgt es der Systemsprache.
+
+### Mods
+
+Ein Mod ist ein Ordner in `~/.local/share/SMGRecomp/mods/` (**Mods-Ordner öffnen** im Reiter Mods des Launchers, wo sich jeder Mod abschalten lässt), der Spieldateien ersetzt: `<Modname>/romfs/` enthält Dateien unter denselben Pfaden wie im `romfs/` des Spiels. Mods gelten ab dem nächsten Start. Ändern zwei Mods dieselbe Datei, gewinnt der Ordner, der im Alphabet zuerst kommt. Das Projekt liefert keine Mods mit.
+
+### Spielstände sichern
+
+**Spielstand sichern** auf der Seite Spielen behält eine Kopie des jetzigen Spielstands mit Datum; **Sicherung zurückspielen** holt eine zurück und behält den ersetzten Spielstand. Unter **Einstellungen → Spielstände** kann das Spiel den Spielstand außerdem alle paar Minuten kopieren, solange es läuft, und die letzten Kopien behalten.
 
 ### amiibo
 

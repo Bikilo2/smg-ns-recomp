@@ -10,6 +10,7 @@
 
 #include <nxrecomp/ctx.h>
 
+#include "autosave.h"
 #include "nxrt/services.h"
 #include "nxrt/config.h"
 #include "nxrt/dispatch.h"
@@ -191,6 +192,12 @@ extern "C" int smg_rt_main(int argc, char** argv, const SmgModule* modules, int 
     nxrt::config_set("process", "program_id", "0x010099C022B96000");
     nxrt::config_set("boot", "link", "host");
     nxrt::config_set("boot", "guest_relinks", "1");
+    // file mods: <mods>/<name>/romfs/... is laid over the game's files. Beside the saves, where the launcher opens it.
+    const char* data = std::getenv("XDG_DATA_HOME");
+    const char* home = std::getenv("HOME");
+    const std::string mods = data && *data == '/' ? std::string(data) + "/SMGRecomp/mods"
+                                                  : std::string(home ? home : ".") + "/.local/share/SMGRecomp/mods";
+    nxrt::config_set("fs", "mods", mods.c_str());
 
     for (int i = 0; i < count; i++) {
         const SmgModule& g = modules[i];
@@ -207,6 +214,7 @@ extern "C" int smg_rt_main(int argc, char** argv, const SmgModule* modules, int 
     }
     if (!smg::vk::install(kVulkan, std::size(kVulkan))) die("Vulkan or the window is not available");
     smg::movie::install();
+    smg::autosave::start();
     smg::pointer::install();
     smg::resolution::install(info.version);
     if (!nxrt::module_link_all()) die("linking the modules failed (see the log)");
