@@ -433,3 +433,21 @@ NXTEST(multi_commit_manager_opens) {
     CHECK(fsys.call(10).ok());
     CHECK(stdfs::is_directory(f.save / "account" / "03000000000000000400000000000000" / "d"));
 }
+
+// Cache storage (save type 5): a title whose profile gives a cache size finds storage 0 at boot without creating it itself
+// (Super Mario Galaxy 1.3.1 aborted otherwise); without a size the open is refused.
+NXTEST(cache_storage_is_refused_without_a_cache_size) {
+    Fixture f;
+    nxrt::config_set("title", "cache_save_size", "0");
+    nxrt::services::reset_all();
+    Session s = open_fsp();
+    CHECK_EQ(open_save(s, attr(5, 0, 0), 1).result, kTargetNotFound);
+}
+
+NXTEST(cache_storage_is_created_on_first_open) {
+    Fixture f;
+    nxrt::config_set("title", "cache_save_size", "1048576");
+    nxrt::services::reset_all();
+    Session s = open_fsp();
+    CHECK(open_save(s, attr(5, 0, 0), 1).ok());
+}

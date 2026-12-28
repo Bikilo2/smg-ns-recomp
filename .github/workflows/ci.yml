@@ -30,3 +30,23 @@ jobs:
           npm ci --ignore-scripts
           npm run build
           cargo test --locked --manifest-path src-tauri/Cargo.toml
+  runtime:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the build packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang cmake ninja-build git pkg-config python3 \
+            libasound2-dev libpipewire-0.3-dev libpulse-dev libx11-dev libxext-dev libxcursor-dev libxi-dev libxrandr-dev \
+            libxfixes-dev libxss-dev libxtst-dev libxkbcommon-dev libwayland-dev wayland-protocols libdecor-0-dev libdrm-dev \
+            libgbm-dev libegl-dev libdbus-1-dev libudev-dev libusb-1.0-0-dev libdav1d-dev libvorbis-dev libogg-dev libvpx-dev
+      # no film hardware decoders and no texture transcoder: the unit tests use neither
+      - name: Build the runtime tests
+        run: |
+          cmake -S third_party/fefw-recomp/runtime -B "$RUNNER_TEMP/rt-tests" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DNXRT_LINUX_FFMPEG=OFF -DNXRT_ASTC2BC7=OFF
+          cmake --build "$RUNNER_TEMP/rt-tests" --target nxrt_tests
+      # the excluded groups belong to nxrt_gfx_tests, which needs a GPU
+      - name: Run them
+        run: ctest --test-dir "$RUNNER_TEMP/rt-tests" -E '^(gfx|menu|hdr|play|extras|fsr|win_|world)' -j4 --output-on-failure

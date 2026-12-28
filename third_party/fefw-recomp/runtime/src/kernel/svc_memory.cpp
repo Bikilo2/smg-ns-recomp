@@ -124,6 +124,9 @@ bool in_map_region(uint64_t addr, uint64_t size) {
     mem::release_alias_guard();
     // The HLE thunk slots are placeholders that are never mapped, so a map call must not take them (VirtualAlloc would succeed).
     if (within(addr, size, mem::kHleBase, mem::kHleSize)) return false;
+    // The heap range (GetInfo's HeapRegion) belongs to SetHeapSize. Nothing holds it on the host before the first call, so a map
+    // there would succeed and collide with the heap later.
+    if (addr < mem::kHeapBase + mem::kHeapMax && addr + size > mem::kHeapBase) return false;
     // Everything from the ASLR region up to the SDK modules is open, not only what lies below the main image: the retail 3.0.1
     // sdk asks for MapSharedMemory at a randomly picked address and picked 0x7455cb0000, in the gap between main's image and the
     // SDK base (HANDOVER 90). alias_alloc() still refuses anything the host already has mapped (the images, the heap view, the

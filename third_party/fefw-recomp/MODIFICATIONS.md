@@ -708,3 +708,12 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
 
 `runtime/src/services/fs.cpp`: `open_save` creates cache storage (save data type 5) when the title profile gives a cache save size,
 as it already does for device and account saves. Super Mario Galaxy 1.3.1 mounts it at boot and aborts without it.
+
+## Runtime tests on Linux
+
+`runtime/tests/test_main.cpp`: on Linux the tests pin the locale (`LANG=en_US.UTF-8`, `LC_ALL`, `LC_MESSAGES` and
+`NXRT_SYSTEM_LANGUAGE` unset), so that they pass on a machine set to another language. `runtime/tests/test_svc_fs.cpp`: tests
+for cache storage with and without a cache save size.
+
+`runtime/src/kernel/svc_memory.cpp`: map calls refuse the heap range again. Opening the whole ASLR region for Super Mario
+Galaxy had also opened it, and a mapping made there before the first `SetHeapSize` would collide with the heap.

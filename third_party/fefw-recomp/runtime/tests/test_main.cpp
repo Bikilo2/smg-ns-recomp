@@ -33,6 +33,13 @@ void skip(const char* why) {
 }  // namespace nxtest
 
 int main(int argc, char** argv) {
+#ifdef NXRT_LINUX
+    // The guest's language follows the host's locale; the tests expect the default whatever the machine is set to.
+    unsetenv("LC_ALL");
+    unsetenv("LC_MESSAGES");
+    unsetenv("NXRT_SYSTEM_LANGUAGE");
+    setenv("LANG", "en_US.UTF-8", 1);
+#endif
     using namespace nxtest;
     std::setvbuf(stdout, nullptr, _IONBF, 0);
 #ifdef NXRT_TEST_GAME_REGISTER

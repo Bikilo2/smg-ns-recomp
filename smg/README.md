@@ -2,7 +2,8 @@
 
 The game on the runtime in `third_party/fefw-recomp`. **Status (2026-12-25): boots, the films play as expected, and several
 levels have been played; the game has not been played through.** The first gamepad is player 1 (`src/pad.cpp`); the star
-pointer follows the gamepad's right stick or the mouse (`src/pointer.cpp`).
+pointer follows the gamepad's right stick or the mouse (`src/pointer.cpp`). F11 switches full screen.
+The game renders for 1080p; a larger window only scales the picture.
 
 ## How it is put together
 

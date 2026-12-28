@@ -15,7 +15,7 @@
 | Progress | Boots, films play as expected, and several levels have been played; the game has not been played through |
 | Cutscenes | VP9 films decoded on the GPU (Vulkan Video, or NVDEC on NVIDIA), with libvpx on the CPU as fallback |
 | Resolution | 1920x1080; 2560x1440 or 3840x2160 under **Settings → Graphics → Resolution** |
-| Controls | First gamepad as player 1. Star pointer with the gamepad alone (click the right stick, see below) or with the mouse (left button A, right button ZR) |
+| Controls | First gamepad as player 1. Star pointer with the gamepad alone (click the right stick, see below) or with the mouse (left button A, right button ZR). F11 switches full screen on and off |
 
 ### Playing with a gamepad only
 

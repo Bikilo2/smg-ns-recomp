@@ -134,30 +134,39 @@ void create_instance(Ctx* c) {
 // In gameplay the game draws into the top left part of its 1920x1080 images (dynamic resolution, 1632x912 and others) and
 // has the console's display stretch that part over the screen: nn::vi::SetLayerCrop. The desktop swapchain has no crop,
 // so the part is stretched over the whole image here, just before it is shown. All of this runs on the presenting thread.
-struct Stretch {
+// The game never gets the window's swapchain. It gets images of its own, and each present copies the finished one into the
+// window. The desktop can declare a swapchain out of date at any time (full screen with F11 does); the console never does, the
+// game has no way back from it, and so the bridge rebuilds its own swapchain without the game noticing.
+struct Chain {
     VkDevice device = VK_NULL_HANDLE;
     VkPhysicalDevice physical = VK_NULL_HANDLE;
     uint32_t family = 0;
-    VkExtent2D extent{};
-    VkFormat format = VK_FORMAT_UNDEFINED;
-    std::vector<VkImage> images;
-    VkImage copy = VK_NULL_HANDLE;   // a blit cannot read and write the same image
-    VkDeviceMemory memory = VK_NULL_HANDLE;
+    VkSwapchainCreateInfoKHR info{};   // as created, for rebuilding
+    VkSwapchainKHR window = VK_NULL_HANDLE;
+    std::vector<VkImage> shown;        // the window's images
+    std::vector<VkSemaphore> ready;    // one for each of them: copied, can be shown
+    VkExtent2D window_extent{};
+    std::vector<VkImage> images;       // the game's images
+    std::vector<VkDeviceMemory> memory;
+    uint32_t next = 0;
+    uint64_t handle = 0;               // what the game holds instead of a swapchain: a new number for each
     VkCommandPool pool = VK_NULL_HANDLE;
-    struct PerImage {
+    struct Slot {
         VkCommandBuffer cb;
         VkFence done;
-        VkSemaphore ready;
+        VkSemaphore acquired;
         VkBuffer panel;   // the list of picker.h, when one is open
         VkDeviceMemory panel_memory;
         uint32_t* mapped;
         uint64_t version;
     };
+    std::vector<Slot> slots;
+    std::size_t slot = 0;
     std::vector<uint32_t> panel;
     uint64_t panel_version = 0;
-    std::vector<PerImage> per;
-} g_stretch;
+} g_chain;
 std::atomic<int32_t> g_crop[4];   // x, y, width, height; width 0: no crop
+std::mutex g_queue_mu;            // the bridge submits on the game's queue too
 
 #define VKF(name) host<PFN_##name>(#name)
 
@@ -166,36 +175,17 @@ void set_layer_crop(Ctx* c) {   // nn::vi::SetLayerCrop(Layer*, x, y, width, hei
     c->x[0] = 0;
 }
 
-void drop_stretch() {
-    Stretch& t = g_stretch;
-    if (!t.device) return;
-    if (t.pool) VKF(vkDeviceWaitIdle)(t.device);
-    for (const auto& i : t.per) {
-        VKF(vkDestroyFence)(t.device, i.done, nullptr);
-        VKF(vkDestroySemaphore)(t.device, i.ready, nullptr);
-        if (i.panel) VKF(vkDestroyBuffer)(t.device, i.panel, nullptr);
-        if (i.panel_memory) VKF(vkFreeMemory)(t.device, i.panel_memory, nullptr);
-    }
-    t.per.clear();
-    if (t.pool) VKF(vkDestroyCommandPool)(t.device, t.pool, nullptr);
-    if (t.copy) VKF(vkDestroyImage)(t.device, t.copy, nullptr);
-    if (t.memory) VKF(vkFreeMemory)(t.device, t.memory, nullptr);
-    t.pool = VK_NULL_HANDLE;
-    t.copy = VK_NULL_HANDLE;
-    t.memory = VK_NULL_HANDLE;
-}
-
 uint32_t memory_type(uint32_t bits, VkMemoryPropertyFlags wanted) {
     VkPhysicalDeviceMemoryProperties mem{};
-    VKF(vkGetPhysicalDeviceMemoryProperties)(g_stretch.physical, &mem);
+    VKF(vkGetPhysicalDeviceMemoryProperties)(g_chain.physical, &mem);
     for (uint32_t i = 0; i < mem.memoryTypeCount; i++)
         if ((bits & (1u << i)) && (mem.memoryTypes[i].propertyFlags & wanted) == wanted) return i;
     return UINT32_MAX;
 }
 
 // a host-visible buffer for one picture of the list, made when a list first opens
-bool make_panel(Stretch::PerImage& p) {
-    Stretch& t = g_stretch;
+bool make_panel(Chain::Slot& p) {
+    Chain& t = g_chain;
     if (p.mapped) return true;
     VkBufferCreateInfo bc{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
     bc.size = VkDeviceSize{smg::picker::kWidth} * smg::picker::kHeight * 4;
@@ -214,42 +204,6 @@ bool make_panel(Stretch::PerImage& p) {
     return true;
 }
 
-bool make_stretch() {
-    Stretch& t = g_stretch;
-    if (!t.per.empty()) return true;
-    VkImageCreateInfo ic{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
-    ic.imageType = VK_IMAGE_TYPE_2D;
-    ic.format = t.format;
-    ic.extent = {t.extent.width, t.extent.height, 1};
-    ic.mipLevels = ic.arrayLayers = 1;
-    ic.samples = VK_SAMPLE_COUNT_1_BIT;
-    ic.usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
-    if (VKF(vkCreateImage)(t.device, &ic, nullptr, &t.copy) != VK_SUCCESS) return false;
-    VkMemoryRequirements need{};
-    VKF(vkGetImageMemoryRequirements)(t.device, t.copy, &need);
-    VkMemoryAllocateInfo ma{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, nullptr, need.size,
-                            memory_type(need.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)};
-    if (ma.memoryTypeIndex == UINT32_MAX || VKF(vkAllocateMemory)(t.device, &ma, nullptr, &t.memory) != VK_SUCCESS ||
-        VKF(vkBindImageMemory)(t.device, t.copy, t.memory, 0) != VK_SUCCESS)
-        return false;
-    VkCommandPoolCreateInfo pc{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, nullptr,
-                               VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT, t.family};
-    if (VKF(vkCreateCommandPool)(t.device, &pc, nullptr, &t.pool) != VK_SUCCESS) return false;
-    for (std::size_t i = 0; i < t.images.size(); i++) {
-        Stretch::PerImage p{};
-        VkCommandBufferAllocateInfo ca{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, nullptr, t.pool,
-                                       VK_COMMAND_BUFFER_LEVEL_PRIMARY, 1};
-        VkFenceCreateInfo fc{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO, nullptr, VK_FENCE_CREATE_SIGNALED_BIT};
-        VkSemaphoreCreateInfo sc{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
-        if (VKF(vkAllocateCommandBuffers)(t.device, &ca, &p.cb) != VK_SUCCESS ||
-            VKF(vkCreateFence)(t.device, &fc, nullptr, &p.done) != VK_SUCCESS ||
-            VKF(vkCreateSemaphore)(t.device, &sc, nullptr, &p.ready) != VK_SUCCESS)
-            return false;
-        t.per.push_back(p);
-    }
-    return true;
-}
-
 void barrier(VkCommandBuffer cb, VkImage image, VkImageLayout from, VkImageLayout to) {
     VkImageMemoryBarrier b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
     b.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
@@ -263,94 +217,214 @@ void barrier(VkCommandBuffer cb, VkImage image, VkImageLayout from, VkImageLayou
                               nullptr, 1, &b);
 }
 
-void blit(VkCommandBuffer cb, VkImage from, VkOffset3D a, VkOffset3D b, VkImage to, VkOffset3D c, VkOffset3D d) {
-    VkImageBlit r{};
-    r.srcSubresource = r.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-    r.srcOffsets[0] = a;
-    r.srcOffsets[1] = b;
-    r.dstOffsets[0] = c;
-    r.dstOffsets[1] = d;
-    VKF(vkCmdBlitImage)(cb, from, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, to, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &r,
-                        VK_FILTER_LINEAR);
-}
-
-// The layout the game presents its images in (the console allows it). compose() takes an image in it and hands it back in it,
-// so that neither the presentation nor the game's next use of the image sees a difference.
+// The layout the game presents its images in (the console allows it). The copy to the window takes an image in it and hands
+// it back in it.
 constexpr VkImageLayout kGameLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 
-// Before an image is shown: stretches the cropped part over it and puts an open list (picker.h) on top. Makes `info`
-// wait for that instead of for the game's semaphores; leaves `info` alone when there is nothing to do.
-void compose(VkQueue queue, VkPresentInfoKHR& info) {
-    Stretch& t = g_stretch;
-    const int32_t x = g_crop[0], y = g_crop[1], w = g_crop[2], h = g_crop[3];
-    const auto width = static_cast<int32_t>(t.extent.width), height = static_cast<int32_t>(t.extent.height);
-    const bool crop = x >= 0 && y >= 0 && w > 0 && h > 0 && x + w <= width && y + h <= height && (w != width || h != height);
-    const bool list = smg::picker::picture(t.panel, t.panel_version) && t.extent.width >= smg::picker::kWidth &&
-                      t.extent.height >= smg::picker::kHeight;
-    if (info.swapchainCount != 1 || (!crop && !list)) return;
-    const uint32_t index = info.pImageIndices[0];
-    if (index >= t.images.size()) return;
-    if (!make_stretch()) {
-        static std::atomic<bool> once{false};
-        if (!once.exchange(true)) VLOG("cannot draw over the game's picture");
-        drop_stretch();
-        return;
+void begin(VkCommandBuffer cb) {
+    VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, nullptr,
+                                VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT, nullptr};
+    VKF(vkBeginCommandBuffer)(cb, &bi);
+}
+
+// (Re)builds the window's swapchain. The size the game asked for is kept unless the surface has one of its own.
+VkResult make_window_swapchain() {
+    Chain& t = g_chain;
+    VkSwapchainCreateInfoKHR ci = t.info;
+    VkSurfaceCapabilitiesKHR caps{};
+    if (const VkResult r = VKF(vkGetPhysicalDeviceSurfaceCapabilitiesKHR)(t.physical, ci.surface, &caps); r != VK_SUCCESS) return r;
+    if (caps.currentExtent.width != UINT32_MAX) ci.imageExtent = caps.currentExtent;
+    if (!ci.imageExtent.width || !ci.imageExtent.height) return VK_NOT_READY;   // minimised
+    ci.oldSwapchain = t.window;
+    VkSwapchainKHR made = VK_NULL_HANDLE;
+    const VkResult r = VKF(vkCreateSwapchainKHR)(t.device, &ci, nullptr, &made);
+    if (t.window) VKF(vkDestroySwapchainKHR)(t.device, t.window, nullptr);   // retired even when the new one failed
+    t.window = made;
+    t.shown.clear();
+    if (r != VK_SUCCESS) return r;
+    t.window_extent = ci.imageExtent;
+    uint32_t n = 0;
+    VKF(vkGetSwapchainImagesKHR)(t.device, t.window, &n, nullptr);
+    t.shown.resize(n);
+    VKF(vkGetSwapchainImagesKHR)(t.device, t.window, &n, t.shown.data());
+    while (t.ready.size() < n) {
+        VkSemaphoreCreateInfo sc{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+        VkSemaphore s = VK_NULL_HANDLE;
+        if (const VkResult e = VKF(vkCreateSemaphore)(t.device, &sc, nullptr, &s); e != VK_SUCCESS) return e;
+        t.ready.push_back(s);
     }
-    Stretch::PerImage& p = t.per[index];
-    VKF(vkWaitForFences)(t.device, 1, &p.done, VK_TRUE, UINT64_MAX);
-    const bool panel = list && make_panel(p);
-    if (panel && p.version != t.panel_version) {
+    return VK_SUCCESS;
+}
+
+void rebuild_window_swapchain() {
+    VKF(vkDeviceWaitIdle)(g_chain.device);
+    const VkResult r = make_window_swapchain();
+    static std::atomic<int> n{0};
+    if (n.fetch_add(1) < 20) VLOG("window swapchain rebuilt: %ux%u -> %d", g_chain.window_extent.width, g_chain.window_extent.height, r);
+}
+
+void drop_chain() {
+    Chain& t = g_chain;
+    if (!t.device) return;
+    if (t.pool) VKF(vkDeviceWaitIdle)(t.device);
+    for (const auto& s : t.slots) {
+        VKF(vkDestroyFence)(t.device, s.done, nullptr);
+        VKF(vkDestroySemaphore)(t.device, s.acquired, nullptr);
+        if (s.panel) VKF(vkDestroyBuffer)(t.device, s.panel, nullptr);
+        if (s.panel_memory) VKF(vkFreeMemory)(t.device, s.panel_memory, nullptr);
+    }
+    t.slots.clear();
+    if (t.pool) VKF(vkDestroyCommandPool)(t.device, t.pool, nullptr);
+    if (t.window) VKF(vkDestroySwapchainKHR)(t.device, t.window, nullptr);
+    for (VkSemaphore s : t.ready) VKF(vkDestroySemaphore)(t.device, s, nullptr);
+    for (VkImage i : t.images) VKF(vkDestroyImage)(t.device, i, nullptr);
+    for (VkDeviceMemory m : t.memory) VKF(vkFreeMemory)(t.device, m, nullptr);
+    t.pool = VK_NULL_HANDLE;
+    t.window = VK_NULL_HANDLE;
+    t.shown.clear();
+    t.ready.clear();
+    t.images.clear();
+    t.memory.clear();
+    t.next = 0;
+    t.slot = 0;
+}
+
+// the game's images, in the layout it expects them in, and what it takes to copy them to the window
+VkResult make_chain_objects(uint32_t count) {
+    Chain& t = g_chain;
+    VkImageCreateInfo ic{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+    ic.imageType = VK_IMAGE_TYPE_2D;
+    ic.format = t.info.imageFormat;
+    ic.extent = {t.info.imageExtent.width, t.info.imageExtent.height, 1};
+    ic.mipLevels = ic.arrayLayers = 1;
+    ic.samples = VK_SAMPLE_COUNT_1_BIT;
+    ic.usage = t.info.imageUsage | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    for (uint32_t i = 0; i < count; i++) {
+        VkImage image = VK_NULL_HANDLE;
+        if (const VkResult r = VKF(vkCreateImage)(t.device, &ic, nullptr, &image); r != VK_SUCCESS) return r;
+        t.images.push_back(image);
+        VkMemoryRequirements need{};
+        VKF(vkGetImageMemoryRequirements)(t.device, image, &need);
+        VkMemoryAllocateInfo ma{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, nullptr, need.size,
+                                memory_type(need.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)};
+        VkDeviceMemory memory = VK_NULL_HANDLE;
+        if (ma.memoryTypeIndex == UINT32_MAX) return VK_ERROR_OUT_OF_DEVICE_MEMORY;
+        if (const VkResult r = VKF(vkAllocateMemory)(t.device, &ma, nullptr, &memory); r != VK_SUCCESS) return r;
+        t.memory.push_back(memory);
+        if (const VkResult r = VKF(vkBindImageMemory)(t.device, image, memory, 0); r != VK_SUCCESS) return r;
+    }
+    VkCommandPoolCreateInfo pc{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, nullptr,
+                               VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT, t.family};
+    if (const VkResult r = VKF(vkCreateCommandPool)(t.device, &pc, nullptr, &t.pool); r != VK_SUCCESS) return r;
+    for (uint32_t i = 0; i < count; i++) {
+        Chain::Slot s{};
+        VkCommandBufferAllocateInfo ca{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, nullptr, t.pool,
+                                       VK_COMMAND_BUFFER_LEVEL_PRIMARY, 1};
+        VkFenceCreateInfo fc{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO, nullptr, VK_FENCE_CREATE_SIGNALED_BIT};
+        VkSemaphoreCreateInfo sc{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+        if (VKF(vkAllocateCommandBuffers)(t.device, &ca, &s.cb) != VK_SUCCESS ||
+            VKF(vkCreateFence)(t.device, &fc, nullptr, &s.done) != VK_SUCCESS ||
+            VKF(vkCreateSemaphore)(t.device, &sc, nullptr, &s.acquired) != VK_SUCCESS)
+            return VK_ERROR_INITIALIZATION_FAILED;
+        t.slots.push_back(s);
+    }
+    VkQueue queue = VK_NULL_HANDLE;
+    VKF(vkGetDeviceQueue)(t.device, t.family, 0, &queue);
+    begin(t.slots[0].cb);
+    for (VkImage i : t.images) barrier(t.slots[0].cb, i, VK_IMAGE_LAYOUT_UNDEFINED, kGameLayout);
+    VKF(vkEndCommandBuffer)(t.slots[0].cb);
+    VkSubmitInfo s{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+    s.commandBufferCount = 1;
+    s.pCommandBuffers = &t.slots[0].cb;
+    std::lock_guard lk(g_queue_mu);
+    if (const VkResult r = VKF(vkQueueSubmit)(queue, 1, &s, VK_NULL_HANDLE); r != VK_SUCCESS) return r;
+    return VKF(vkQueueWaitIdle)(queue);
+}
+
+// Copies one of the game's images into a window image: stretches the cropped part over it and puts an open list (picker.h)
+// on top.
+void record_copy(Chain::Slot& p, VkImage from, VkImage to) {
+    Chain& t = g_chain;
+    const auto width = static_cast<int32_t>(t.info.imageExtent.width), height = static_cast<int32_t>(t.info.imageExtent.height);
+    const auto out_width = static_cast<int32_t>(t.window_extent.width), out_height = static_cast<int32_t>(t.window_extent.height);
+    int32_t x = g_crop[0], y = g_crop[1], w = g_crop[2], h = g_crop[3];
+    if (x < 0 || y < 0 || w <= 0 || h <= 0 || x + w > width || y + h > height) x = 0, y = 0, w = width, h = height;
+    const bool list = smg::picker::picture(t.panel, t.panel_version) && t.window_extent.width >= smg::picker::kWidth &&
+                      t.window_extent.height >= smg::picker::kHeight && make_panel(p);
+    if (list && p.version != t.panel_version) {
         std::memcpy(p.mapped, t.panel.data(), t.panel.size() * 4);
-        if (t.format == VK_FORMAT_B8G8R8A8_UNORM || t.format == VK_FORMAT_B8G8R8A8_SRGB)
+        if (t.info.imageFormat == VK_FORMAT_B8G8R8A8_UNORM || t.info.imageFormat == VK_FORMAT_B8G8R8A8_SRGB)
             for (std::size_t i = 0; i < t.panel.size(); i++) {
                 const uint32_t c = p.mapped[i];
                 p.mapped[i] = (c & 0xFF00FF00u) | ((c & 0xFFu) << 16) | ((c >> 16) & 0xFFu);
             }
         p.version = t.panel_version;
     }
-    VKF(vkResetFences)(t.device, 1, &p.done);
-    VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, nullptr,
-                                VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT, nullptr};
-    VKF(vkBeginCommandBuffer)(p.cb, &bi);
-    const VkImage image = t.images[index];
-    VkImageLayout layout = kGameLayout;
-    if (crop) {
-        barrier(p.cb, image, layout, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
-        barrier(p.cb, t.copy, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-        blit(p.cb, image, {x, y, 0}, {x + w, y + h, 1}, t.copy, {0, 0, 0}, {w, h, 1});
-        barrier(p.cb, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-        barrier(p.cb, t.copy, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
-        blit(p.cb, t.copy, {0, 0, 0}, {w, h, 1}, image, {0, 0, 0}, {width, height, 1});
-        layout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-    }
-    if (panel) {
-        // also between two writes of the same layout: the list goes on top of the stretched picture
-        barrier(p.cb, image, layout, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-        layout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    begin(p.cb);
+    barrier(p.cb, from, kGameLayout, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+    barrier(p.cb, to, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+    VkImageBlit r{};
+    r.srcSubresource = r.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    r.srcOffsets[0] = {x, y, 0};
+    r.srcOffsets[1] = {x + w, y + h, 1};
+    r.dstOffsets[1] = {out_width, out_height, 1};
+    VKF(vkCmdBlitImage)(p.cb, from, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, to, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &r,
+                        VK_FILTER_LINEAR);
+    if (list) {
+        // two writes of the same image: the list goes on top of the picture
+        barrier(p.cb, to, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
         VkBufferImageCopy region{};
         region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-        region.imageOffset = {static_cast<int32_t>(width - smg::picker::kWidth) / 2,
-                              static_cast<int32_t>(height - smg::picker::kHeight) / 2, 0};
+        region.imageOffset = {static_cast<int32_t>(out_width - smg::picker::kWidth) / 2,
+                              static_cast<int32_t>(out_height - smg::picker::kHeight) / 2, 0};
         region.imageExtent = {smg::picker::kWidth, smg::picker::kHeight, 1};
-        VKF(vkCmdCopyBufferToImage)(p.cb, p.panel, image, layout, 1, &region);
+        VKF(vkCmdCopyBufferToImage)(p.cb, p.panel, to, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
     }
-    barrier(p.cb, image, layout, kGameLayout);
+    barrier(p.cb, to, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+    barrier(p.cb, from, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, kGameLayout);
     VKF(vkEndCommandBuffer)(p.cb);
-    const std::vector<VkPipelineStageFlags> stages(info.waitSemaphoreCount, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
-    VkSubmitInfo s{VK_STRUCTURE_TYPE_SUBMIT_INFO};
-    s.waitSemaphoreCount = info.waitSemaphoreCount;
-    s.pWaitSemaphores = info.pWaitSemaphores;
-    s.pWaitDstStageMask = stages.data();
-    s.commandBufferCount = 1;
-    s.pCommandBuffers = &p.cb;
-    s.signalSemaphoreCount = 1;
-    s.pSignalSemaphores = &p.ready;
-    if (const VkResult r = VKF(vkQueueSubmit)(queue, 1, &s, p.done); r != VK_SUCCESS) {
-        VLOG("compose submit -> %d", r);
-        return;
+}
+
+// Puts one of the game's images on the screen. Uses up the semaphores in `waits` whether or not the window can be written.
+VkResult show(VkQueue queue, VkImage image, uint32_t wait_count, const VkSemaphore* waits) {
+    Chain& t = g_chain;
+    Chain::Slot& p = t.slots[t.slot];
+    VKF(vkWaitForFences)(t.device, 1, &p.done, VK_TRUE, UINT64_MAX);
+    VkResult r = VK_ERROR_OUT_OF_DATE_KHR;
+    uint32_t index = 0;
+    for (int attempt = 0; attempt < 3 && r == VK_ERROR_OUT_OF_DATE_KHR; attempt++) {
+        if (t.window)
+            r = VKF(vkAcquireNextImageKHR)(t.device, t.window, UINT64_MAX, p.acquired, VK_NULL_HANDLE, &index);
+        if (r == VK_ERROR_OUT_OF_DATE_KHR) rebuild_window_swapchain();
     }
+    const bool have = r == VK_SUCCESS || r == VK_SUBOPTIMAL_KHR;
+    std::vector<VkSemaphore> wait(waits, waits + wait_count);
+    if (have) {
+        record_copy(p, image, t.shown[index]);
+        wait.push_back(p.acquired);
+    }
+    const std::vector<VkPipelineStageFlags> stages(wait.size(), VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
+    VkSubmitInfo s{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+    s.waitSemaphoreCount = static_cast<uint32_t>(wait.size());
+    s.pWaitSemaphores = wait.data();
+    s.pWaitDstStageMask = stages.data();
+    s.commandBufferCount = have ? 1 : 0;
+    s.pCommandBuffers = &p.cb;
+    s.signalSemaphoreCount = have ? 1 : 0;
+    s.pSignalSemaphores = have ? &t.ready[index] : nullptr;
+    VKF(vkResetFences)(t.device, 1, &p.done);
+    if (const VkResult e = VKF(vkQueueSubmit)(queue, 1, &s, p.done); e != VK_SUCCESS) return e;
+    t.slot = (t.slot + 1) % t.slots.size();
+    if (!have) return r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_NOT_READY ? VK_SUCCESS : r;
+    VkPresentInfoKHR info{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
     info.waitSemaphoreCount = 1;
-    info.pWaitSemaphores = &p.ready;
+    info.pWaitSemaphores = &t.ready[index];
+    info.swapchainCount = 1;
+    info.pSwapchains = &t.window;
+    info.pImageIndices = &index;
+    r = VKF(vkQueuePresentKHR)(queue, &info);
+    if (r == VK_ERROR_OUT_OF_DATE_KHR) rebuild_window_swapchain();   // the next frame goes to the new one
+    return r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR ? VK_SUCCESS : r;
 }
 
 // which GPU the game renders on: the film decoder picks its backends by it and stays on that GPU
@@ -388,9 +462,9 @@ void create_device(Ctx* c) {
     VLOG("vkCreateDevice -> %d", r);
     if (r == VK_SUCCESS) {
         note_render_gpu(pd);
-        g_stretch.device = *arg_ptr<VkDevice>(c, 3);
-        g_stretch.physical = pd;
-        g_stretch.family = ci.pQueueCreateInfos[0].queueFamilyIndex;
+        g_chain.device = *arg_ptr<VkDevice>(c, 3);
+        g_chain.physical = pd;
+        g_chain.family = ci.pQueueCreateInfos[0].queueFamilyIndex;
     }
     ret(c, r);
 }
@@ -415,9 +489,14 @@ void create_pipeline_cache(Ctx* c) {
 std::atomic<uint64_t> g_frames{0};
 void queue_present(Ctx* c) {
     const VkQueue queue = arg_ptr<VkQueue_T>(c, 0);
-    VkPresentInfoKHR info = *arg_ptr<const VkPresentInfoKHR>(c, 1);
-    compose(queue, info);
-    const VkResult r = VKF(vkQueuePresentKHR)(queue, &info);
+    const VkPresentInfoKHR& info = *arg_ptr<const VkPresentInfoKHR>(c, 1);
+    VkResult r = VK_SUCCESS;
+    const uint32_t index = info.swapchainCount == 1 ? info.pImageIndices[0] : UINT32_MAX;
+    if (index < g_chain.images.size()) {
+        std::lock_guard lk(g_queue_mu);
+        r = show(queue, g_chain.images[index], info.waitSemaphoreCount, info.pWaitSemaphores);
+    }
+    if (info.pResults) info.pResults[0] = r;
     const uint64_t n = ++g_frames;
     if (n == 1 || n % 120 == 0 || r < 0) VLOG("present %llu -> %d", static_cast<unsigned long long>(n), r);
     ret(c, r);
@@ -448,32 +527,66 @@ void create_swapchain(Ctx* c) {
     VkSwapchainCreateInfoKHR ci = *arg_ptr<const VkSwapchainCreateInfoKHR>(c, 1);
     VLOG("swapchain: %ux%u format %d, %u images, present mode %d, alpha 0x%x, usage 0x%x", ci.imageExtent.width,
          ci.imageExtent.height, ci.imageFormat, ci.minImageCount, ci.presentMode, ci.compositeAlpha, ci.imageUsage);
+    ci.pNext = nullptr;
     ci.compositeAlpha = static_cast<VkCompositeAlphaFlagBitsKHR>(g_alpha.load());
     ci.preTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
     ci.presentMode = VK_PRESENT_MODE_FIFO_KHR;   // the console presents on vsync
-    ci.imageUsage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;   // for compose()
-    drop_stretch();
-    const VkResult r = host<PFN_vkCreateSwapchainKHR>("vkCreateSwapchainKHR")(arg_ptr<VkDevice_T>(c, 0), &ci, nullptr,
-                                                                             arg_ptr<VkSwapchainKHR>(c, 3));
+    ci.imageUsage |= VK_IMAGE_USAGE_TRANSFER_DST_BIT;   // the copy of the game's image
+    ci.oldSwapchain = VK_NULL_HANDLE;                   // the bridge keeps track of its own
+    drop_chain();
+    g_chain.info = ci;
+    VkResult r = make_window_swapchain();
+    if (r == VK_SUCCESS) r = make_chain_objects(static_cast<uint32_t>(g_chain.shown.size()));
     VLOG("vkCreateSwapchainKHR -> %d", r);
-    if (r == VK_SUCCESS) {
-        g_stretch.extent = ci.imageExtent;
-        g_stretch.format = ci.imageFormat;
-        auto images = VKF(vkGetSwapchainImagesKHR);
-        uint32_t n = 0;
-        images(g_stretch.device, *arg_ptr<VkSwapchainKHR>(c, 3), &n, nullptr);
-        g_stretch.images.resize(n);
-        images(g_stretch.device, *arg_ptr<VkSwapchainKHR>(c, 3), &n, g_stretch.images.data());
-    }
+    if (r == VK_SUCCESS)
+        *arg_ptr<uint64_t>(c, 3) = ++g_chain.handle;
+    else
+        drop_chain();
     ret(c, r);
+}
+
+void destroy_swapchain(Ctx* c) {
+    if (c->x[1] == g_chain.handle) drop_chain();   // an earlier one was dropped when its successor was made
+    c->x[0] = 0;
 }
 
 void swapchain_images(Ctx* c) {
     uint32_t* n = arg_ptr<uint32_t>(c, 2);
     VkImage* out = arg_ptr<VkImage>(c, 3);
-    const VkResult r = host<PFN_vkGetSwapchainImagesKHR>("vkGetSwapchainImagesKHR")(
-        arg_ptr<VkDevice_T>(c, 0), reinterpret_cast<VkSwapchainKHR>(c->x[1]), n, out);
+    const auto have = static_cast<uint32_t>(g_chain.images.size());
+    VkResult r = VK_SUCCESS;
+    if (out) {
+        if (*n < have) r = VK_INCOMPLETE;
+        *n = std::min(*n, have);
+        std::copy_n(g_chain.images.begin(), *n, out);
+    } else {
+        *n = have;
+    }
     VLOG("swapchain images: %u%s -> %d", *n, out ? "" : " (count query)", r);
+    ret(c, r);
+}
+
+// The game's images are used in turn; the copy in show() orders itself before the game's next write. Its semaphore and fence
+// still have to be signalled.
+void acquire_next_image(Ctx* c) {
+    Chain& t = g_chain;
+    if (t.images.empty()) return ret(c, VK_ERROR_SURFACE_LOST_KHR);
+    VkSemaphore semaphore = reinterpret_cast<VkSemaphore>(c->x[3]);
+    const VkFence fence = reinterpret_cast<VkFence>(c->x[4]);
+    VkQueue queue = VK_NULL_HANDLE;
+    VKF(vkGetDeviceQueue)(t.device, t.family, 0, &queue);
+    VkSubmitInfo s{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+    s.signalSemaphoreCount = semaphore ? 1 : 0;
+    s.pSignalSemaphores = &semaphore;
+    VkResult r;
+    {
+        std::lock_guard lk(g_queue_mu);
+        r = VKF(vkQueueSubmit)(queue, 1, &s, fence);
+    }
+    if (r == VK_SUCCESS) {
+        *arg_ptr<uint32_t>(c, 5) = t.next;
+        t.next = (t.next + 1) % t.images.size();
+    }
     ret(c, r);
 }
 
@@ -495,8 +608,11 @@ void queue_submit(Ctx* c) {
         si[i].commandBufferCount = static_cast<uint32_t>(cbs[i].size());
         si[i].pCommandBuffers = cbs[i].data();
     }
-    const VkResult r = host<PFN_vkQueueSubmit>("vkQueueSubmit")(arg_ptr<VkQueue_T>(c, 0), count, si.data(),
-                                                               reinterpret_cast<VkFence>(c->x[3]));
+    VkResult r;
+    {
+        std::lock_guard lk(g_queue_mu);
+        r = host<PFN_vkQueueSubmit>("vkQueueSubmit")(arg_ptr<VkQueue_T>(c, 0), count, si.data(), reinterpret_cast<VkFence>(c->x[3]));
+    }
     if (r < 0) VLOG("vkQueueSubmit -> %d", r);
     ret(c, r);
 }
@@ -515,6 +631,8 @@ const Manual kManual[] = {
     {"vkGetPhysicalDeviceSurfaceCapabilitiesKHR", surface_capabilities},
     {"vkCreateSwapchainKHR", create_swapchain},
     {"vkGetSwapchainImagesKHR", swapchain_images},
+    {"vkAcquireNextImageKHR", acquire_next_image},
+    {"vkDestroySwapchainKHR", destroy_swapchain},
 };
 
 // -- render pass bookkeeping ----------------------------------------------------------------------------------------
@@ -718,7 +836,11 @@ bool open_window() {
         smg::pad::start();
         SDL_HideCursor();   // over the window the game draws its own pointer (pointer.cpp)
         for (SDL_Event e;;) {
-            if (SDL_WaitEventTimeout(&e, 4) && e.type == SDL_EVENT_QUIT) std::_Exit(0);
+            if (SDL_WaitEventTimeout(&e, 4)) {
+                if (e.type == SDL_EVENT_QUIT) std::_Exit(0);
+                if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_F11 && !e.key.repeat)
+                    SDL_SetWindowFullscreen(g_window, !(SDL_GetWindowFlags(g_window) & SDL_WINDOW_FULLSCREEN));
+            }
             smg::pad::update();
         }
     }).detach();
