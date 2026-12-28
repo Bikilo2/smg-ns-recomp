@@ -22,6 +22,7 @@
 
 #include "movie.h"
 #include "pointer.h"
+#include "resolution.h"
 #include "smg_modules.h"
 #include "vk_bridge.h"
 
@@ -207,6 +208,7 @@ extern "C" int smg_rt_main(int argc, char** argv, const SmgModule* modules, int 
     if (!smg::vk::install(kVulkan, std::size(kVulkan))) die("Vulkan or the window is not available");
     smg::movie::install();
     smg::pointer::install();
+    smg::resolution::install(info.version);
     if (!nxrt::module_link_all()) die("linking the modules failed (see the log)");
 
     const uint32_t h = nxrt::kernel::main_thread_adopt(1u << 20, "main");

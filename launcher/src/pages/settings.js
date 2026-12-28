@@ -7,6 +7,10 @@ const SECTIONS = [
     { id: 'minimize_on_play', type: 'toggle', label: 'settings.minimizeOnPlay.label' },
     { id: 'discord_app_id', type: 'text', label: 'settings.discordAppId.label', hint: 'settings.discordAppId.hint', placeholder: 'settings.discordAppId.placeholder' },
   ] },
+  { title: 'settings.sec.graphics', icon: 'monitor', fields: [
+    { id: 'resolution', type: 'select', label: 'settings.resolution.label', hint: 'settings.resolution.hint',
+      options: [['', '1920x1080'], ['1440p', '2560x1440'], ['2160p', '3840x2160 (4K)']] },
+  ] },
   { title: 'settings.sec.diagnostics', icon: 'terminal', fields: [
     { id: 'trace_vulkan', type: 'toggle', label: 'settings.trace.label', hint: 'settings.trace.hint' },
     { id: 'validation', type: 'toggle', label: 'settings.validation.label', hint: 'settings.validation.hint' },
@@ -22,6 +26,7 @@ export async function render(el, ctx) {
 
   const control = (f) => {
     if (f.type === 'toggle') return `<label class="switch"><input type="checkbox" data-f="${f.id}" ${model[f.id] ? 'checked' : ''}></label>`;
+    if (f.type === 'select') return `<select data-f="${f.id}">${f.options.map(([v, name]) => `<option value="${esc(v)}" ${v === (model[f.id] ?? '') ? 'selected' : ''}>${esc(name)}</option>`).join('')}</select>`;
     if (f.type === 'language') return `<select data-f="${f.id}">${listLangs().map((l) => `<option value="${esc(l.code)}" ${l.code === model[f.id] ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select>`;
     return `<input type="text" data-f="${f.id}" spellcheck="false" placeholder="${esc(t(f.placeholder))}" value="${esc(model[f.id])}">`;
   };

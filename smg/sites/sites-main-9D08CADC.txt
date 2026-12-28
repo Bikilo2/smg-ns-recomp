@@ -3,3 +3,20 @@
 
 # the star pointer's screen position is in s4/s2, before the on-screen check and the store (smg/src/pointer.cpp)
 inline 71004cce50
+
+# 1440p and 2160p output: sizes and the render scale, right after they are loaded (smg/src/resolution.cpp)
+inline 71000024b0
+inline 71000024bc
+inline 710023dd34
+inline 710023dd44
+inline 71004d3ac0
+inline 71004d3ad0
+inline 710023e484
+inline 7100576638
+inline 710057616c
+inline 71002281e0
+inline 7100239af4
+inline 7100541918
+inline 71001b0774
+inline 71005413ec
+inline 7100028928

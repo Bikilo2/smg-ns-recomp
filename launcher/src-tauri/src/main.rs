@@ -45,6 +45,8 @@ struct Config {
     trace_vulkan: bool,
     validation: bool,
     skip_update_check: bool,
+    /// "1440p" or "2160p" instead of the game's 1080p (smg/src/resolution.cpp; not for every version of the game).
+    resolution: String,
 }
 
 #[derive(Default, Clone, Serialize)]
@@ -122,7 +124,13 @@ fn save_config(app: AppHandle, config: Config) -> Result<(), String> {
     }
     let path = config_file(&app)?;
     fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
-    fs::write(path, serde_json::to_vec_pretty(&config).unwrap()).map_err(|e| e.to_string())
+    fs::write(path, serde_json::to_vec_pretty(&config).unwrap()).map_err(|e| e.to_string())?;
+    // Steam starts the script written when the game was added: it follows the settings
+    let repo = game::repo();
+    if start_script(&repo).is_file() {
+        write_start_script(&repo, Path::new(&config.dump_dir), &config)?;
+    }
+    Ok(())
 }
 
 fn binary(repo: &Path) -> PathBuf {
@@ -534,6 +542,15 @@ fn game_language(lang: &str) -> Option<&'static str> {
     }
 }
 
+/// What SMG_RESOLUTION is set to. None, as with anything unknown, leaves the game at 1080p.
+fn game_resolution(chosen: &str) -> Option<&'static str> {
+    match chosen {
+        "1440p" => Some("1440p"),
+        "2160p" => Some("2160p"),
+        _ => None,
+    }
+}
+
 fn game_command(repo: &Path, config: &Config) -> Result<Command, String> {
     let dump = Path::new(&config.dump_dir);
     game::check(dump)?;
@@ -553,6 +570,9 @@ fn game_command(repo: &Path, config: &Config) -> Result<Command, String> {
     amiibo::set_env(&mut c);
     if let Some(language) = game_language(&config.lang) {
         c.env("NXRT_SYSTEM_LANGUAGE", language);
+    }
+    if let Some(resolution) = game_resolution(&config.resolution) {
+        c.env("SMG_RESOLUTION", resolution);
     }
     if config.trace_vulkan {
         c.env("SMG_VK_TRACE", "1");
@@ -805,14 +825,15 @@ fn start_script(repo: &Path) -> PathBuf {
     run_dir(repo).join("play.sh")
 }
 
-fn write_start_script(repo: &Path, dump: &Path, lang: &str) -> Result<PathBuf, String> {
+fn write_start_script(repo: &Path, dump: &Path, config: &Config) -> Result<PathBuf, String> {
     let quote = |p: PathBuf| format!("'{}'", p.display().to_string().replace('\'', r"'\''"));
     let script = start_script(repo);
     fs::create_dir_all(run_dir(repo)).map_err(|e| e.to_string())?;
     let text = format!(
-        "#!/bin/sh\ncd {} && {}NXRT_AMIIBO_DIR={} exec {} --exefs {} --romfs {}\n",
+        "#!/bin/sh\ncd {} && {}{}NXRT_AMIIBO_DIR={} exec {} --exefs {} --romfs {}\n",
         quote(run_dir(repo)),
-        game_language(lang).map(|l| format!("NXRT_SYSTEM_LANGUAGE={l} ")).unwrap_or_default(),
+        game_resolution(&config.resolution).map(|r| format!("SMG_RESOLUTION={r} ")).unwrap_or_default(),
+        game_language(&config.lang).map(|l| format!("NXRT_SYSTEM_LANGUAGE={l} ")).unwrap_or_default(),
         quote(amiibo::game_dir()),
         quote(binary(repo)),
         quote(dump.join("exefs")),
@@ -841,7 +862,7 @@ async fn add_to_steam(app: AppHandle, title: String, question: String, ok: Strin
     let config = get_config(app.clone());
     let dump = PathBuf::from(&config.dump_dir);
     game::check(&dump)?;
-    let script = write_start_script(&repo, &dump, &config.lang)?;
+    let script = write_start_script(&repo, &dump, &config)?;
     let mut close = false;
     if steam::state(&script).running {
         close = app
@@ -918,7 +939,14 @@ mod tests {
     #[test]
     fn the_start_script_carries_the_language() {
         let tmp = std::env::temp_dir().join(format!("smg-script-{}", std::process::id()));
-        let script = |lang| fs::read_to_string(write_start_script(&tmp, Path::new("/dump"), lang).unwrap()).unwrap();
+        let written = |config: Config| fs::read_to_string(write_start_script(&tmp, Path::new("/dump"), &config).unwrap()).unwrap();
+        let script = |lang: &str| written(Config { lang: lang.into(), ..Default::default() });
+        assert!(!script("de").contains("SMG_RESOLUTION"));
+        for chosen in ["1440p", "2160p"] {
+            let text = written(Config { resolution: chosen.into(), ..Default::default() });
+            assert!(text.contains(&format!(" && SMG_RESOLUTION={chosen} ")), "{text}");
+        }
+        assert!(!written(Config { resolution: "8k; rm".into(), ..Default::default() }).contains("SMG_RESOLUTION"));
         assert!(script("de").contains("NXRT_SYSTEM_LANGUAGE=German "));
         assert!(!script("").contains("NXRT_SYSTEM_LANGUAGE"));
         fs::remove_dir_all(tmp).unwrap();

@@ -24,7 +24,7 @@ if(SMG_SPLIT_RT)
 endif()
 add_subdirectory("${FEFW}/runtime" runtime)
 
-set(RT_SOURCES src/smg_boot.cpp src/vk_bridge.cpp src/movie.cpp src/pad.cpp src/picker.cpp src/pointer.cpp)
+set(RT_SOURCES src/smg_boot.cpp src/vk_bridge.cpp src/movie.cpp src/pad.cpp src/picker.cpp src/pointer.cpp src/resolution.cpp)
 if(SMG_SPLIT_RT)
     add_library(smg_rt SHARED ${RT_SOURCES})
     set(RT smg_rt)
