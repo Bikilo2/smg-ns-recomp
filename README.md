@@ -14,7 +14,7 @@
 | Tested on | One machine: NVIDIA RTX 4080, Fedora (KDE, Wayland) |
 | Progress | Boots, films play as expected, and several levels have been played; the game has not been played through |
 | Cutscenes | VP9 films decoded on the GPU (Vulkan Video, or NVDEC on NVIDIA), with libvpx on the CPU as fallback |
-| Resolution | 1920x1080; 2560x1440 or 3840x2160 under **Settings → Graphics → Resolution** |
+| Resolution | 1920x1080, 2560x1440, 3840x2160, or wider with more in view (2560x1080, 3440x1440, 3840x1600, 32:9), or automatic for the display, under **Settings → Graphics → Resolution** |
 | Controls | First gamepad as player 1. Star pointer with the gamepad alone (click the right stick, see below) or with the mouse (left button A, right button ZR). F11 switches full screen on and off. In a window that is not 16:9 the picture gets black bars |
 
 ### Playing with a gamepad only

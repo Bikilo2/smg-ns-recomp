@@ -10,6 +10,7 @@
 // and a hook replaces the screen position the game computed from it with the cursor's, which makes the two match.
 #include "pointer.h"
 #include "fit.h"
+#include "resolution.h"
 
 #include <algorithm>
 #include <atomic>
@@ -85,8 +86,10 @@ void apply(NpadInput& pad) {
     SDL_Window** windows = SDL_GetWindows(&count);   // the size without the mouse being over it
     if (windows && count > 0) SDL_GetWindowSize(windows[0], &w, &h);
     SDL_free(windows);
-    const float aspect = 16.0f / 9.0f;   // the game's picture, with black bars around it in a window of another shape
-    const Fit picture = fit_picture(w, h, 16, 9);
+    int picture_w = 16, picture_h = 9;
+    smg::resolution::picture_shape(picture_w, picture_h);
+    const float aspect = static_cast<float>(picture_w) / picture_h;   // of the game's picture, black bars around it
+    const Fit picture = fit_picture(w, h, picture_w, picture_h);
 
     // the gamepad: the two stick clicks are ours
     const uint64_t pressed = pad.buttons & ~g_buttons_before;

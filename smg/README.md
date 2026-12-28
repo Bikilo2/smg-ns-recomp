@@ -17,7 +17,7 @@ found (archives in romfs were not opened), so static lifting is enough so far. `
 | `src/vk_bridge.cpp` | forwards Vulkan to the host driver; own window; surface, swapchain and submit adaptations; holds back commands recorded inside render passes |
 | `src/movie.cpp` | answers `movie::Decoder` on the host (the films are VP9): the GPU through the runtime's FFmpeg (Vulkan Video, NVDEC), libvpx as fallback |
 | `src/pad.cpp` | SDL gamepad as player 1 |
-| `src/resolution.cpp` | 2560x1440 or 3840x2160 output with `SMG_RESOLUTION=1440p` or `2160p` |
+| `src/resolution.cpp` | other output sizes, up to 32:9, with `SMG_RESOLUTION=auto` or a name from `src/sizes.h` |
 | `src/pointer.cpp` | the star pointer: right stick (click to switch), or the mouse (left button A, right button ZR) |
 | `src/picker.cpp` | the list of amiibo dumps, drawn over the game |
 | `tools/inspect_exefs.py`, `tools/lift.py` | check a dump, lift it |

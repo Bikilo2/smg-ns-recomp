@@ -20,3 +20,15 @@ inline 7100541918
 inline 71001b0774
 inline 71005413ec
 inline 7100028928
+
+# 21:9: the screen's width, the aspect, the 2D projection and the screen/layout conversions (smg/src/resolution.cpp)
+inline 710001da00
+inline 710008f7a4
+inline 71000e6d04
+inline 71000a1208
+inline 710012db9c
+inline 7100028880
+inline 710001d984
+inline 710009ba80
+inline 710005088c
+inline 7100138c10

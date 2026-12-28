@@ -46,7 +46,7 @@ struct Config {
     trace_vulkan: bool,
     validation: bool,
     skip_update_check: bool,
-    /// "1440p" or "2160p" instead of the game's 1080p (smg/src/resolution.cpp; not for every version of the game).
+    /// "auto" or a size of smg/src/sizes.h instead of the game's 1080p (not for every version of the game).
     resolution: String,
     /// Copies of the save while the game runs, every so many minutes ("" for none), and how many stay ("" for 10).
     autosave_minutes: String,
@@ -558,8 +558,13 @@ fn game_language(lang: &str) -> Option<&'static str> {
 /// What SMG_RESOLUTION is set to. None, as with anything unknown, leaves the game at 1080p.
 fn game_resolution(chosen: &str) -> Option<&'static str> {
     match chosen {
+        "auto" => Some("auto"),
         "1440p" => Some("1440p"),
         "2160p" => Some("2160p"),
+        "1080p-21:9" => Some("1080p-21:9"),
+        "1440p-21:9" => Some("1440p-21:9"),
+        "1600p-24:10" => Some("1600p-24:10"),
+        "1080p-32:9" => Some("1080p-32:9"),
         _ => None,
     }
 }
@@ -1000,7 +1005,7 @@ mod tests {
         let written = |config: Config| fs::read_to_string(write_start_script(&tmp, Path::new("/dump"), &config).unwrap()).unwrap();
         let script = |lang: &str| written(Config { lang: lang.into(), ..Default::default() });
         assert!(!script("de").contains("SMG_RESOLUTION"));
-        for chosen in ["1440p", "2160p"] {
+        for chosen in ["auto", "1440p", "2160p", "1080p-21:9", "1440p-21:9", "1600p-24:10", "1080p-32:9"] {
             let text = written(Config { resolution: chosen.into(), ..Default::default() });
             assert!(text.contains(&format!(" && SMG_RESOLUTION={chosen} ")), "{text}");
         }
