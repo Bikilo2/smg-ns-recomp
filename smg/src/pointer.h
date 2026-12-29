@@ -7,5 +7,7 @@
 
 namespace smg::pointer {
 void install();                             // the hook that puts the game's pointer on the cursor
-void apply(nxrt::hid::NpadInput& pad);      // window thread: the mouse as the pad's motion sensor and buttons
+// window thread: the mouse and the sticks as the pad's motion sensor and buttons. With `sensed` the pad brings motion of its
+// own, turning at `turning` rad/s, which stays unless the mouse or the pointing stick has the pointer.
+void apply(nxrt::hid::NpadInput& pad, bool sensed, float turning);
 }

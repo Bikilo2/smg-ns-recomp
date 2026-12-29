@@ -1,11 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The first SDL gamepad as the guest's player 1 (a Pro Controller). Buttons go by their printed letters: Xbox A is A.
-// The motion sensor comes from the mouse (pointer.cpp).
+// A controller with motion sensors brings its own (motion.h, SMG_GYRO=0 leaves them off); else the mouse and the sticks
+// stand in for them (pointer.cpp).
 #include "pad.h"
+#include "motion.h"
 #include "picker.h"
 #include "pointer.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <memory>
 
 #include <SDL3/SDL.h>
@@ -19,12 +25,21 @@ using namespace nxrt::hid;
 
 std::shared_ptr<ManualInputSource> g_source;
 SDL_Gamepad* g_pad = nullptr;
+bool g_sensed = false;   // this pad's motion sensors are on
+smg::motion::Fusion g_fusion;
+Uint64 g_last = 0;
 
 void open_first() {
     int n = 0;
     SDL_JoystickID* ids = SDL_GetGamepads(&n);
     if (ids && n > 0 && (g_pad = SDL_OpenGamepad(ids[0])))
         std::fprintf(stderr, "pad: %s connected\n", SDL_GetGamepadName(g_pad));
+    const char* gyro = std::getenv("SMG_GYRO");
+    g_sensed = g_pad && !(gyro && !std::strcmp(gyro, "0")) && SDL_GamepadHasSensor(g_pad, SDL_SENSOR_GYRO) &&
+               SDL_GamepadHasSensor(g_pad, SDL_SENSOR_ACCEL) && SDL_SetGamepadSensorEnabled(g_pad, SDL_SENSOR_GYRO, true) &&
+               SDL_SetGamepadSensorEnabled(g_pad, SDL_SENSOR_ACCEL, true);
+    g_fusion.reset();
+    if (g_sensed) std::fprintf(stderr, "pad: using its motion sensors\n");
     SDL_free(ids);
 }
 
@@ -53,6 +68,7 @@ void update() {
         std::fprintf(stderr, "pad: disconnected\n");
         SDL_CloseGamepad(g_pad);
         g_pad = nullptr;
+        g_sensed = false;
     }
     if (!g_pad) open_first();
 
@@ -78,7 +94,19 @@ void update() {
         p.left = {axis(SDL_GAMEPAD_AXIS_LEFTX), -axis(SDL_GAMEPAD_AXIS_LEFTY)};
         p.right = {axis(SDL_GAMEPAD_AXIS_RIGHTX), -axis(SDL_GAMEPAD_AXIS_RIGHTY)};
     }
-    smg::pointer::apply(p);
+    const Uint64 now = SDL_GetTicksNS();
+    const float dt = g_last ? std::clamp((now - g_last) * 1e-9f, 0.0f, 0.05f) : 0.0f;
+    g_last = now;
+    float turning = 0;   // rad/s, as the sensors tell
+    bool sensed = false;
+    float gyro[3], accel[3];
+    if (g_pad && g_sensed && SDL_GetGamepadSensorData(g_pad, SDL_SENSOR_GYRO, gyro, 3) &&
+        SDL_GetGamepadSensorData(g_pad, SDL_SENSOR_ACCEL, accel, 3)) {
+        g_fusion.add(gyro, accel, dt, p.six_axis);
+        turning = std::sqrt(gyro[0] * gyro[0] + gyro[1] * gyro[1] + gyro[2] * gyro[2]);
+        sensed = true;
+    }
+    smg::pointer::apply(p, sensed, turning);
     smg::picker::apply(p);   // last: an open list keeps everything from the game
     g_source->set(s);
 }

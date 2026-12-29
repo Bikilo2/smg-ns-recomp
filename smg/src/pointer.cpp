@@ -8,6 +8,9 @@
 // The game points with the controller's motion sensor, and only shows a pointer while that reports a turned pad. So the
 // mouse moves a virtual pad (yaw left/right, pitch up/down, relative to lying flat; x right, y away from the player, z up),
 // and a hook replaces the screen position the game computed from it with the cursor's, which makes the two match.
+//
+// Ray surfing is steered by rolling the controller. A hook puts the left stick where the ray reads that roll, and only
+// there: nothing else in the game sees a rolled pad, so walking about cannot set off anything that goes by motion.
 #include "pointer.h"
 #include "fit.h"
 #include "resolution.h"
@@ -16,6 +19,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 
 #include <nxrecomp/ctx.h>
 
@@ -35,8 +39,20 @@ constexpr float kHalfWidth = 25.0f * kDegrees;   // the virtual pad's turn from 
 constexpr uint64_t kPositionStore100 = 0x71004c7f70;
 constexpr uint64_t kPositionStore120 = 0x71004ccf30;
 constexpr uint64_t kPositionStore131 = 0x71004cce50;
+// SurfRay::updateRotate, right after it has read the pad's acceleration into a vector at its stack pointer
+constexpr uint64_t kRayTilt100 = 0x710048ca1c;
+constexpr uint64_t kRayTilt120 = 0x7100491698;
+constexpr uint64_t kRayTilt131 = 0x7100490da8;
+// The ray's lesson looks at the pad's posture on its own: right after it has read the acceleration into itself at +28.
+// It takes a turn once x is past 0.65 to that side and y is -0.5 or more, so from about two thirds of the stick.
+constexpr uint64_t kRayPose100 = 0x7100481510;
+constexpr uint64_t kRayPose120 = 0x7100485c40;
+constexpr uint64_t kRayPose131 = 0x71004853f0;
+constexpr float kFullTilt = 1.4f;       // what the game makes of a pad rolled as far as it counts
+std::atomic<float> g_lean{0};           // the left stick, -1 left .. 1 right
 constexpr float kStickSpeed = 1.4f;    // window half-widths per second, stick fully pushed
 constexpr float kStickZone = 0.18f;
+constexpr float kPadMoves = 0.5f;    // rad/s: turned on purpose, the pad takes the pointer back from the mouse
 std::atomic<float> g_x{0}, g_y{0};   // the cursor, -1..1 across the picture, y down
 std::atomic<bool> g_active{false};   // the cursor is ours, not the game's
 bool g_stick_points = false;          // the right stick moves the pointer, not the camera
@@ -69,18 +85,43 @@ void set_position_120(Ctx* c, uint64_t, void*) {
     c->v[0].f[0] = std::fabs(y);
 }
 
+// x is the roll (positive steers right). With z at 0 the game takes x as it is, so the ray turns as far as the stick is
+// pushed; with the stick at rest the game reads its flat pad and the ray straightens.
+void set_ray_tilt(Ctx* c, uint64_t, void*) {
+    const float lean = g_lean;
+    if (lean == 0) return;
+    const float tilt[3] = {lean * kFullTilt, 0, 0};
+    std::memcpy(reinterpret_cast<void*>(c->x[31]), tilt, sizeof tilt);
+    static std::atomic<bool> told{false};
+    if (!told.exchange(true)) std::fprintf(stderr, "pointer: the left stick steers the ray\n");
+}
+
+// A flat pad rolled as far as the stick is pushed: full stick is on its side.
+void set_ray_pose(Ctx* c, uint64_t, void*) {
+    const float lean = g_lean;
+    if (lean == 0) return;
+    const float roll = std::clamp(lean, -1.0f, 1.0f) * (90.0f * kDegrees);
+    const float accel[3] = {std::sin(roll), -std::cos(roll), 0};
+    std::memcpy(reinterpret_cast<void*>(c->x[19] + 28), accel, sizeof accel);
+    static std::atomic<bool> told{false};
+    if (!told.exchange(true)) std::fprintf(stderr, "pointer: the left stick holds the pad's posture\n");
+}
+
 }  // namespace
 
 void install() {   // only the hook of the lifted version ever runs
     nxrt::hook_add_inline(kPositionStore100, set_position_100);
     nxrt::hook_add_inline(kPositionStore120, set_position_120);
     nxrt::hook_add_inline(kPositionStore131, set_position_120);
+    for (const uint64_t at : {kRayTilt100, kRayTilt120, kRayTilt131}) nxrt::hook_add_inline(at, set_ray_tilt);
+    for (const uint64_t at : {kRayPose100, kRayPose120, kRayPose131}) nxrt::hook_add_inline(at, set_ray_pose);
 }
 
-void apply(NpadInput& pad) {
+void apply(NpadInput& pad, bool sensed, float turning) {
     const Uint64 now = SDL_GetTicksNS();
     const float dt = g_last ? std::clamp((now - g_last) * 1e-9f, 0.001f, 0.05f) : 0.005f;
     g_last = now;
+    g_lean = pad.left.x / 32767.0f;   // already without the dead zone (pad.cpp)
 
     int w = 0, h = 0, count = 0;
     SDL_Window** windows = SDL_GetWindows(&count);   // the size without the mouse being over it
@@ -112,6 +153,11 @@ void apply(NpadInput& pad) {
         if ((pressed & btn(kBtnStickR)) || jumped) g_mouse_has_it = false;
     }
 
+    // whichever moved last has the pointer; a mouse moved in the same moment wins
+    static bool had_sensors = false;
+    if (sensed && (!had_sensors || turning > kPadMoves)) g_mouse_has_it = false;
+    had_sensors = sensed;
+
     float x = 0, y = 0;
     const SDL_MouseButtonFlags held = SDL_GetMouseState(&x, &y);
     const bool over = SDL_GetMouseFocus() != nullptr && w > 0 && h > 0;
@@ -134,6 +180,11 @@ void apply(NpadInput& pad) {
     if (g_mouse_has_it && over) {
         if (held & SDL_BUTTON_LMASK) pad.buttons |= btn(kBtnA);
         if (held & SDL_BUTTON_RMASK) pad.buttons |= btn(kBtnZR);
+    }
+    if (sensed && !g_mouse_has_it && !g_stick_points) {
+        g_active = false;   // the game points with the pad's own motion, which pad.six_axis already holds
+        g_yaw = g_pitch = 0;
+        return;
     }
     g_active = g_mouse_has_it ? over : true;
 
