@@ -25,7 +25,9 @@ Das Spiel braucht den Sternenzeiger, schon zur Wahl des Spielstands. **Ein Klick
 
 Das Spiel folgt der Oberflächensprache des Launchers (Deutsch oder Englisch). Solange keine gewählt wurde, folgt es der Systemsprache.
 
-### Mods
+### Mods (experimentell)
+
+Die Mod-Unterstützung ist experimentell: Nicht jeder Mod lässt sich umwandeln oder läuft.
 
 Ein Mod ist ein Ordner in `~/.local/share/SMGRecomp/mods/` (**Mods-Ordner öffnen** im Reiter Mods des Launchers, wo sich jeder Mod abschalten lässt), der Spieldateien ersetzt: `<Modname>/romfs/` enthält Dateien unter denselben Pfaden wie im `romfs/` des Spiels. Mods gelten ab dem nächsten Start. Ändern zwei Mods dieselbe Datei, gewinnt der Ordner, der im Alphabet zuerst kommt. Das Projekt liefert keine Mods mit.
 

@@ -25,7 +25,9 @@ The game needs its star pointer, already to choose a save file. **Click the righ
 
 The game follows the launcher's interface language (English or German). While none has been chosen, it follows the system's language.
 
-### Mods
+### Mods (experimental)
+
+Mod support is experimental: not every mod converts or runs.
 
 A mod is a folder in `~/.local/share/SMGRecomp/mods/` (**Open mods folder** on the launcher's Mods tab, where each mod can be switched off) that replaces game files: `<mod name>/romfs/` holds files under the same paths as in the game's `romfs/`. Mods apply at the next start. With two mods changing one file, the folder that comes first in the alphabet wins. No mods come with this project.
 
