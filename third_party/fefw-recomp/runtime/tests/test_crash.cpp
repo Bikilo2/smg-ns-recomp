@@ -316,6 +316,63 @@ NXTEST_CHILD(crash_stackoverflow) {
     return crash_test_recurse(0);
 }
 
+// Extra reports for the two cases below: one that faults itself, one slow enough for a second thread to fault meanwhile.
+static std::string faulting_extra_report() {
+    crash_test_null_write();
+    return {};
+}
+static std::string slow_extra_report() {
+    static std::thread second([] { crash_test_null_write(); });
+    second.detach();
+    Sleep(300);
+    return "slow report done\n";
+}
+static void crash_with_extra_report(int argc, char** argv, std::string (*extra)()) {
+    nxrt::CrashOptions o;
+    child_options(argc, argv, o);
+    ensure_symbols();
+    nxrt::crash_install(o);
+    nxrt::diag_add_report(extra);
+    crash_test_null_write();
+}
+
+NXTEST_CHILD(crash_bad_report) {
+    crash_with_extra_report(argc, argv, &faulting_extra_report);
+    return 3;
+}
+
+NXTEST_CHILD(crash_two_threads) {
+    crash_with_extra_report(argc, argv, &slow_extra_report);
+    return 3;
+}
+
+NXTEST(a_fault_inside_the_report_keeps_what_was_written) {
+    const std::string report = temp_file("nxr");
+    const std::string log = temp_file("nxl");
+    DWORD code = 0;
+    CHECK_MSG(run_child("crash_bad_report", report, log, code), "child did not finish within 30 s");
+    CHECK_EQ(code, static_cast<DWORD>(kChildExitCode));
+    const std::string text = read_file(report);
+    CHECK_MSG(has(text, "HOST EXCEPTION 0xC0000005"), "the saved part of the report is missing");
+    CHECK_MSG(has(text, "host call stack"), "host call stack missing");
+    CHECK_MSG(has(text, "the report ends here"), "partial report not marked");
+    remove_temp(report);
+    remove_temp(log);
+}
+
+NXTEST(a_second_thread_does_not_cut_the_report_off) {
+    const std::string report = temp_file("nxr");
+    const std::string log = temp_file("nxl");
+    DWORD code = 0;
+    CHECK_MSG(run_child("crash_two_threads", report, log, code), "child did not finish within 30 s");
+    CHECK_EQ(code, static_cast<DWORD>(kChildExitCode));
+    const std::string text = read_file(report);
+    CHECK_MSG(has(text, "slow report done"), "the first report was cut off");
+    CHECK_MSG(!has(text, "the report ends here"), "only the partial report was left");
+    remove_temp(report);
+    remove_temp(log);
+}
+
 NXTEST(child_access_violation_terminates_with_report) {
     const std::string report = temp_file("nxr");
     const std::string log = temp_file("nxl");

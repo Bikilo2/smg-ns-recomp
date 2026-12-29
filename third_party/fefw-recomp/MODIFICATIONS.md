@@ -21,6 +21,7 @@ This directory is a **modified fork** of `Goldoire/fefw-recomp` (the original Gi
 
 | `file` | date | change |
 |---|---|---|
+| `runtime/src/diag/crash.cpp` + `runtime/tests/test_crash.cpp` | 2026-12-29 | the crash report is saved as it is built, so a fault inside the handler keeps what was written; a fault on a second thread waits instead of ending the process mid-report; one line with the fault address is printed before anything else |
 | `runtime/src/kernel/svc_memory.cpp` | 2026-12-25 | MapSharedMemory and the other map calls accept any free address of the ASLR region, also above the SDK base (Super Mario Galaxy, SDK 18.3.5) |
 | `runtime/tests/test_posix_shim.cpp` | 2026-12-22 | the children that crash on purpose leave no core dump and start no crash handler (abrt, systemd-coredump) |
 | `runtime/src/os/posix/win32_shim.cpp` + `runtime/tests/test_posix_shim.cpp` | 2026-12-22 | the system language also comes from `LC_MESSAGES`, before `LANG`; a test for it |
