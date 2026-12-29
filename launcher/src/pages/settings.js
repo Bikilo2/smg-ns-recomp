@@ -20,6 +20,7 @@ const SECTIONS = [
       options: [['5', '5'], ['', '10'], ['20', '20'], ['50', '50']] },
   ] },
   { title: 'settings.sec.diagnostics', icon: 'terminal', fields: [
+    { id: 'show_fps', type: 'toggle', label: 'settings.fps.label', hint: 'settings.fps.hint' },
     { id: 'trace_vulkan', type: 'toggle', label: 'settings.trace.label', hint: 'settings.trace.hint' },
     { id: 'validation', type: 'toggle', label: 'settings.validation.label', hint: 'settings.validation.hint' },
   ] },

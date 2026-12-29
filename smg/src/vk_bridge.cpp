@@ -5,8 +5,10 @@
 // guest code pointers to the host (allocation callbacks, debug chains).
 #include "vk_bridge.h"
 #include "fit.h"
+#include "hud.h"
 #include "pad.h"
 #include "picker.h"
+#include "vk_trace.h"
 
 #include <dlfcn.h>
 
@@ -17,6 +19,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
@@ -162,11 +165,16 @@ struct Chain {
         VkDeviceMemory panel_memory;
         uint32_t* mapped;
         uint64_t version;
+        VkBuffer readout;   // hud.h, while it is shown
+        VkDeviceMemory readout_memory;
+        uint32_t* readout_mapped;
     };
     std::vector<Slot> slots;
     std::size_t slot = 0;
     std::vector<uint32_t> panel;
     uint64_t panel_version = 0;
+    std::vector<uint32_t> readout;
+    std::vector<std::chrono::steady_clock::time_point> started;   // when the game took each of its images
 } g_chain;
 std::atomic<int32_t> g_crop[4];   // x, y, width, height; width 0: no crop
 std::atomic<uint64_t> g_window_size{0};   // in pixels, width in the high half; the window's thread keeps it
@@ -187,25 +195,94 @@ uint32_t memory_type(uint32_t bits, VkMemoryPropertyFlags wanted) {
     return UINT32_MAX;
 }
 
-// a host-visible buffer for one picture of the list, made when a list first opens
-bool make_panel(Chain::Slot& p) {
+// a mapped buffer to copy pixels from, made the first time it is needed
+bool make_buffer(VkDeviceSize size, VkBuffer& buffer, VkDeviceMemory& memory, uint32_t*& mapped) {
     Chain& t = g_chain;
-    if (p.mapped) return true;
+    if (mapped) return true;
     VkBufferCreateInfo bc{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
-    bc.size = VkDeviceSize{smg::picker::kWidth} * smg::picker::kHeight * 4;
+    bc.size = size;
     bc.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
-    if (VKF(vkCreateBuffer)(t.device, &bc, nullptr, &p.panel) != VK_SUCCESS) return false;
+    if (VKF(vkCreateBuffer)(t.device, &bc, nullptr, &buffer) != VK_SUCCESS) return false;
     VkMemoryRequirements need{};
-    VKF(vkGetBufferMemoryRequirements)(t.device, p.panel, &need);
+    VKF(vkGetBufferMemoryRequirements)(t.device, buffer, &need);
     VkMemoryAllocateInfo ma{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, nullptr, need.size,
                             memory_type(need.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)};
     void* at = nullptr;
-    if (ma.memoryTypeIndex == UINT32_MAX || VKF(vkAllocateMemory)(t.device, &ma, nullptr, &p.panel_memory) != VK_SUCCESS ||
-        VKF(vkBindBufferMemory)(t.device, p.panel, p.panel_memory, 0) != VK_SUCCESS ||
-        VKF(vkMapMemory)(t.device, p.panel_memory, 0, VK_WHOLE_SIZE, 0, &at) != VK_SUCCESS)
+    if (ma.memoryTypeIndex == UINT32_MAX || VKF(vkAllocateMemory)(t.device, &ma, nullptr, &memory) != VK_SUCCESS ||
+        VKF(vkBindBufferMemory)(t.device, buffer, memory, 0) != VK_SUCCESS ||
+        VKF(vkMapMemory)(t.device, memory, 0, VK_WHOLE_SIZE, 0, &at) != VK_SUCCESS)
         return false;
-    p.mapped = static_cast<uint32_t*>(at);
+    mapped = static_cast<uint32_t*>(at);
     return true;
+}
+
+// How long after the game took an image the GPU had finished it: a fence behind each frame, waited for on a thread of its own
+struct Timer {
+    static constexpr int kFences = 8;
+    VkDevice device = VK_NULL_HANDLE;
+    VkFence fence[kFences]{};
+    std::chrono::steady_clock::time_point started[kFences];
+    std::mutex mutex;
+    std::condition_variable work;
+    std::thread thread;
+    uint64_t sent = 0, done = 0;   // frames; their fences are used in turn
+    bool stop = false;
+
+    // with the queue locked, right after the frame's last submit
+    void add(VkDevice d, VkQueue queue, std::chrono::steady_clock::time_point start) {
+        std::unique_lock lock(mutex);
+        if (!device) {
+            device = d;
+            stop = false;
+            for (VkFence& f : fence) {
+                VkFenceCreateInfo fc{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+                VKF(vkCreateFence)(device, &fc, nullptr, &f);
+            }
+            thread = std::thread([this] { run(); });
+        }
+        if (sent - done == kFences) return;   // the GPU is that far behind: this frame goes unmeasured
+        const int i = static_cast<int>(sent % kFences);
+        if (VKF(vkQueueSubmit)(queue, 0, nullptr, fence[i]) != VK_SUCCESS) return;
+        started[i] = start;
+        sent++;
+        work.notify_one();
+    }
+
+    void run() {
+        std::unique_lock lock(mutex);
+        for (;;) {
+            work.wait(lock, [this] { return stop || sent != done; });
+            if (sent == done) return;
+            const int i = static_cast<int>(done % kFences);
+            lock.unlock();
+            const VkResult r = VKF(vkWaitForFences)(device, 1, &fence[i], VK_TRUE, 1'000'000'000);
+            if (r == VK_SUCCESS)
+                smg::hud::latency(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started[i]).count());
+            lock.lock();
+            if (r == VK_SUCCESS) VKF(vkResetFences)(device, 1, &fence[i]);
+            else if (r != VK_TIMEOUT) return;   // the device is lost
+            else if (stop) return;
+            else continue;
+            done++;
+        }
+    }
+
+    void close() {
+        if (!device) return;
+        {
+            std::lock_guard lock(mutex);
+            stop = true;
+        }
+        work.notify_one();
+        thread.join();
+        for (VkFence f : fence) VKF(vkDestroyFence)(device, f, nullptr);
+        device = VK_NULL_HANDLE;
+        sent = done = 0;
+    }
+};
+Timer& timer() {   // never destroyed: the game ends without unwinding
+    static Timer* t = new Timer;
+    return *t;
 }
 
 void barrier(VkCommandBuffer cb, VkImage image, VkImageLayout from, VkImageLayout to) {
@@ -288,7 +365,10 @@ void drop_chain() {
     Chain& t = g_chain;
     if (!t.device) return;
     if (t.pool) VKF(vkDeviceWaitIdle)(t.device);
+    timer().close();
     for (const auto& s : t.slots) {
+        if (s.readout) VKF(vkDestroyBuffer)(t.device, s.readout, nullptr);
+        if (s.readout_memory) VKF(vkFreeMemory)(t.device, s.readout_memory, nullptr);
         VKF(vkDestroyFence)(t.device, s.done, nullptr);
         VKF(vkDestroySemaphore)(t.device, s.acquired, nullptr);
         if (s.panel) VKF(vkDestroyBuffer)(t.device, s.panel, nullptr);
@@ -371,7 +451,8 @@ void record_copy(Chain::Slot& p, VkImage from, VkImage to) {
     int32_t x = g_crop[0], y = g_crop[1], w = g_crop[2], h = g_crop[3];
     if (x < 0 || y < 0 || w <= 0 || h <= 0 || x + w > width || y + h > height) x = 0, y = 0, w = width, h = height;
     const bool list = smg::picker::picture(t.panel, t.panel_version) && t.window_extent.width >= smg::picker::kWidth &&
-                      t.window_extent.height >= smg::picker::kHeight && make_panel(p);
+                      t.window_extent.height >= smg::picker::kHeight &&
+                      make_buffer(VkDeviceSize{smg::picker::kWidth} * smg::picker::kHeight * 4, p.panel, p.panel_memory, p.mapped);
     if (list && p.version != t.panel_version) {
         std::memcpy(p.mapped, t.panel.data(), t.panel.size() * 4);
         if (t.info.imageFormat == VK_FORMAT_B8G8R8A8_UNORM || t.info.imageFormat == VK_FORMAT_B8G8R8A8_SRGB)
@@ -408,6 +489,21 @@ void record_copy(Chain::Slot& p, VkImage from, VkImage to) {
                               static_cast<int32_t>(out_height - smg::picker::kHeight) / 2, 0};
         region.imageExtent = {smg::picker::kWidth, smg::picker::kHeight, 1};
         VKF(vkCmdCopyBufferToImage)(p.cb, p.panel, to, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+    }
+    if (smg::hud::shown() && make_buffer(VkDeviceSize{smg::hud::kMaxWidth} * smg::hud::kMaxHeight * 4, p.readout, p.readout_memory,
+                                         p.readout_mapped)) {
+        const uint32_t scale = std::max(2u, t.window_extent.height / 360);
+        uint32_t wide = 0, high = 0;
+        smg::hud::picture(scale, t.readout, wide, high);
+        if (wide + 2 * scale <= t.window_extent.width && high + 2 * scale <= t.window_extent.height) {
+            std::memcpy(p.readout_mapped, t.readout.data(), t.readout.size() * 4);
+            barrier(p.cb, to, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+            VkBufferImageCopy region{};
+            region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+            region.imageOffset = {static_cast<int32_t>(2 * scale), static_cast<int32_t>(2 * scale), 0};
+            region.imageExtent = {wide, high, 1};
+            VKF(vkCmdCopyBufferToImage)(p.cb, p.readout, to, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+        }
     }
     barrier(p.cb, to, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
     barrier(p.cb, from, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, kGameLayout);
@@ -528,6 +624,10 @@ void queue_present(Ctx* c) {
     if (index < g_chain.images.size()) {
         std::lock_guard lk(g_queue_mu);
         r = show(queue, g_chain.images[index], info.waitSemaphoreCount, info.pWaitSemaphores);
+        if (smg::hud::shown() && r == VK_SUCCESS) {
+            smg::hud::frame();
+            if (index < g_chain.started.size()) timer().add(g_chain.device, queue, g_chain.started[index]);
+        }
     }
     if (info.pResults) info.pResults[0] = r;
     const uint64_t n = ++g_frames;
@@ -617,6 +717,8 @@ void acquire_next_image(Ctx* c) {
         r = VKF(vkQueueSubmit)(queue, 1, &s, fence);
     }
     if (r == VK_SUCCESS) {
+        t.started.resize(t.images.size());
+        t.started[t.next] = std::chrono::steady_clock::now();
         *arg_ptr<uint32_t>(c, 5) = t.next;
         t.next = (t.next + 1) % t.images.size();
     }
@@ -814,15 +916,16 @@ void forward(Ctx* c, Slot& s) {
 template <std::size_t I>
 void entry(Ctx* c) {
     Slot& s = g_slots[I];
-    static const bool trace = std::getenv("SMG_VK_TRACE") != nullptr;
-    if (trace) {
-        std::fprintf(stderr, "T %zu %s %llx %llx %llx %llx\n", std::hash<std::thread::id>{}(std::this_thread::get_id()) % 1000, s.name.c_str(),
-                     (unsigned long long)c->x[0], (unsigned long long)c->x[1], (unsigned long long)c->x[2], (unsigned long long)c->x[3]);
+    Trace& trace = Trace::get();
+    if (trace.on()) {
+        const auto thread = static_cast<unsigned>(std::hash<std::thread::id>{}(std::this_thread::get_id()) % 1000);
+        trace.line("%03u %s %llx %llx %llx %llx", thread, s.name.c_str(), (unsigned long long)c->x[0], (unsigned long long)c->x[1],
+                   (unsigned long long)c->x[2], (unsigned long long)c->x[3]);
         if (s.name == "vkQueueSubmit") {
             const auto* si = arg_ptr<const VkSubmitInfo>(c, 2);
             for (uint32_t i = 0; i < static_cast<uint32_t>(c->x[1]); i++)
                 for (uint32_t k = 0; k < si[i].commandBufferCount; k++)
-                    std::fprintf(stderr, "T   submit %u cb %p\n", i, static_cast<void*>(si[i].pCommandBuffers[k]));
+                    trace.line("%03u   submit %u cb %p", thread, i, static_cast<void*>(si[i].pCommandBuffers[k]));
         }
     }
     note(s, c);
@@ -873,6 +976,7 @@ bool open_window() {
                 if (e.type == SDL_EVENT_QUIT) std::_Exit(0);
                 if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_F11 && !e.key.repeat)
                     SDL_SetWindowFullscreen(g_window, !(SDL_GetWindowFlags(g_window) & SDL_WINDOW_FULLSCREEN));
+                if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_F3 && !e.key.repeat) smg::hud::toggle();
             }
             int width = 0, height = 0;
             if (SDL_GetWindowSizeInPixels(g_window, &width, &height))

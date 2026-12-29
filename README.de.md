@@ -15,7 +15,7 @@
 | Fortschritt | Startet, die Filme laufen wie erwartet, und mehrere Level wurden gespielt; durchgespielt wurde das Spiel noch nicht |
 | Zwischensequenzen | VP9-Filme werden auf der GPU dekodiert (Vulkan Video, bei NVIDIA auch NVDEC), mit libvpx auf der CPU als Rückfall |
 | Auflösung | 1920x1080, 2560x1440, 3840x2160, oder breiter mit weiterem Sichtfeld (2560x1080, 3440x1440, 3840x1600, 32:9), oder automatisch passend zum Bildschirm, unter **Einstellungen → Grafik → Auflösung** |
-| Steuerung | Erstes Gamepad als Spieler 1. Sternenzeiger allein mit dem Gamepad (Klick auf den rechten Stick, siehe unten) oder mit der Maus (linke Taste A, rechte Taste ZR). F11 schaltet den Vollbildmodus ein und aus. In einem Fenster, das nicht 16:9 ist, bekommt das Bild schwarze Balken |
+| Steuerung | Erstes Gamepad als Spieler 1. Sternenzeiger allein mit dem Gamepad (Klick auf den rechten Stick, siehe unten) oder mit der Maus (linke Taste A, rechte Taste ZR). F11 schaltet den Vollbildmodus ein und aus, F3 die Bildratenanzeige. In einem Fenster, das nicht 16:9 ist, bekommt das Bild schwarze Balken |
 
 ### Nur mit dem Gamepad spielen
 

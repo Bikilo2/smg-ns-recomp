@@ -45,6 +45,7 @@ struct Config {
     minimize_on_play: bool,
     trace_vulkan: bool,
     validation: bool,
+    show_fps: bool,
     skip_update_check: bool,
     /// "auto" or a size of smg/src/sizes.h instead of the game's 1080p (not for every version of the game).
     resolution: String,
@@ -575,6 +576,7 @@ fn game_command(repo: &Path, config: &Config) -> Result<Command, String> {
     let run = run_dir(repo);
     fs::create_dir_all(&run).map_err(|e| e.to_string())?;
     let out = fs::File::create(run.join("output.txt")).map_err(|e| e.to_string())?;
+    let _ = fs::remove_file(run.join("vk_trace.txt"));   // an earlier game's, which a report must not pick up
     let mut c = command(binary(repo));
     c.arg("--exefs")
         .arg(dump.join("exefs"))
@@ -594,6 +596,9 @@ fn game_command(repo: &Path, config: &Config) -> Result<Command, String> {
     }
     for (name, value) in autosave_env(config) {
         c.env(name, value.to_string());
+    }
+    if config.show_fps {
+        c.env("SMG_FPS", "1");
     }
     if config.trace_vulkan {
         c.env("SMG_VK_TRACE", "1");
@@ -892,8 +897,9 @@ fn write_start_script(repo: &Path, dump: &Path, config: &Config) -> Result<PathB
     let script = start_script(repo);
     fs::create_dir_all(run_dir(repo)).map_err(|e| e.to_string())?;
     let text = format!(
-        "#!/bin/sh\ncd {} && {}{}{}NXRT_AMIIBO_DIR={} exec {} --exefs {} --romfs {}\n",
+        "#!/bin/sh\ncd {} && {}{}{}{}NXRT_AMIIBO_DIR={} exec {} --exefs {} --romfs {}\n",
         quote(run_dir(repo)),
+        if config.show_fps { "SMG_FPS=1 " } else { "" },
         autosave_env(config).iter().map(|(k, v)| format!("{k}={v} ")).collect::<String>(),
         game_resolution(&config.resolution).map(|r| format!("SMG_RESOLUTION={r} ")).unwrap_or_default(),
         game_language(&config.lang).map(|l| format!("NXRT_SYSTEM_LANGUAGE={l} ")).unwrap_or_default(),

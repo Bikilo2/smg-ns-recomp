@@ -24,7 +24,7 @@ if(SMG_SPLIT_RT)
 endif()
 add_subdirectory("${FEFW}/runtime" runtime)
 
-set(RT_SOURCES src/smg_boot.cpp src/vk_bridge.cpp src/movie.cpp src/pad.cpp src/picker.cpp src/pointer.cpp src/resolution.cpp src/autosave.cpp src/png.cpp src/inflate_fast.c
+set(RT_SOURCES src/smg_boot.cpp src/vk_bridge.cpp src/movie.cpp src/pad.cpp src/picker.cpp src/pointer.cpp src/resolution.cpp src/autosave.cpp src/png.cpp src/hud.cpp src/inflate_fast.c
     src/png_ahead.cpp
     ${ROOT}/third_party/zlib/inflate.c
     ${ROOT}/third_party/zlib/inftrees.c

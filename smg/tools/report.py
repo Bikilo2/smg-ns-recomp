@@ -18,7 +18,7 @@ import subprocess
 import zipfile
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-FILES = ('smg/build/run/smg_boot.log', 'smg/build/run/output.txt', 'work/launcher-setup.log')
+FILES = ('smg/build/run/smg_boot.log', 'smg/build/run/output.txt', 'smg/build/run/vk_trace.txt', 'work/launcher-setup.log')
 LIMIT = 8 << 20   # of each file, its end
 
 
@@ -70,7 +70,10 @@ def main():
                 continue
             with open(source, 'rb') as f:
                 f.seek(max(0, os.path.getsize(source) - LIMIT))
-                z.writestr(os.path.basename(rel), scrub(f.read().decode('utf-8', 'replace')))
+                text = f.read().decode('utf-8', 'replace')
+                if rel.endswith('vk_trace.txt'):  # a ring: each line starts with its number
+                    text = ''.join(sorted(l for l in text.replace('\0', '').splitlines(True)))
+                z.writestr(os.path.basename(rel), scrub(text))
         # one per user; the folders *.work.* are the runtime's copies while a game runs
         saves = sorted(s for s in glob.glob(os.path.join(glob.escape(a.save), 'account', '*', 'MarioGalaxy', 'GameData.bin'))
                        if '.work.' not in os.path.relpath(s, a.save))
