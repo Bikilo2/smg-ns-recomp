@@ -29,6 +29,8 @@ The game follows the launcher's interface language (English or German). While no
 
 A mod is a folder in `~/.local/share/SMGRecomp/mods/` (**Open mods folder** on the launcher's Mods tab, where each mod can be switched off) that replaces game files: `<mod name>/romfs/` holds files under the same paths as in the game's `romfs/`. Mods apply at the next start. With two mods changing one file, the folder that comes first in the alphabet wins. No mods come with this project.
 
+**Import Riivolution mod (zip)** on that tab converts a mod made for the Wii game, straight from the zip, using your own dump for comparison. Models, voices, sounds and music are converted. Text, textures outside models, animations and new files are not; the launcher lists what it left out. Code patches have no effect, and where a mod offers choices the first is taken. Without the launcher: `smg/tools/import_mod.py <mod.zip> --romfs <dump>/romfs --out <mods folder>`.
+
 ### Save backups
 
 **Back up save** on the Play page keeps a dated copy of the save as it is now; **Restore backup** puts one back and keeps the save it replaces. Under **Settings → Saves** the game can also copy the save every few minutes while it runs and keep the last few copies.

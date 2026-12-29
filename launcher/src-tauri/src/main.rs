@@ -749,6 +749,34 @@ fn set_mod(app: AppHandle, state: Shared, name: String, enabled: bool) -> Result
     mods::set(&on, &off, &name, enabled)
 }
 
+/// Asks for a zipped Riivolution mod and converts it (smg/tools/import_mod.py) into the mods folder. None: cancelled.
+#[tauri::command]
+async fn import_mod(app: AppHandle, state: Shared<'_>, title: String) -> Result<Option<mods::Imported>, String> {
+    let picked = app.dialog().file().set_title(title).add_filter("Riivolution (zip)", &["zip", "ZIP"]).blocking_pick_file();
+    let Some(zip) = picked.and_then(|p| p.into_path().ok()) else { return Ok(None) };
+    let dump = PathBuf::from(get_config(app.clone()).dump_dir);
+    game::check_romfs(&dump.join("romfs"))?;
+    let (on, off) = mod_dirs(&app)?;
+    // converted beside the mods folder, so the game never sees half a mod
+    let stage = on.with_file_name("mods_import");
+    let shared = Arc::clone(&state);
+    tauri::async_runtime::spawn_blocking(move || {
+        let repo = game::repo();
+        let mut c = command(appimage::toolchain().map_or_else(|| "python3".into(), |t| t.join("python/bin/python3")));
+        c.env("PYTHONDONTWRITEBYTECODE", "1").arg("-I").arg(repo.join("smg/tools/import_mod.py")).arg(&zip);
+        c.arg("--romfs").arg(dump.join("romfs")).arg("--out").arg(&stage);
+        let out = c.output().map_err(|e| e.to_string())?;
+        // the same lock as Play, only for the move: the game reads the folder while it starts
+        let _status = shared.game.lock().unwrap();
+        let result = mods::finish_import(&String::from_utf8_lossy(&out.stdout), &stage, &on, &off)
+            .map_err(|e| if e.is_empty() { String::from_utf8_lossy(&out.stderr).into_owned() } else { e });
+        let _ = fs::remove_dir_all(&stage);
+        result.map(Some)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 // ----- updates
 
 #[tauri::command]
@@ -989,7 +1017,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             get_config, save_config, get_overview, validate_dump, pick_folder, pick_nup, import_nup, setup_status,
             start_setup, cancel_setup, game_status, play, open_path, steam_status, add_to_steam, start_report, import_saves,
-            list_mods, set_mod, backup_save, check_update, update_status, start_update, restart_launcher, open_project_page, amiibo_status, amiibo_choose
+            list_mods, set_mod, import_mod, backup_save, check_update, update_status, start_update, restart_launcher, open_project_page, amiibo_status, amiibo_choose
         ])
         .setup(move |app| {
             if play_now {

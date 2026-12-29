@@ -5,7 +5,7 @@
 use std::fs;
 use std::path::Path;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Debug, PartialEq)]
 pub struct Mod {
@@ -13,6 +13,38 @@ pub struct Mod {
     pub enabled: bool,
     /// Files under its `romfs/`; with none the mod does nothing.
     pub files: usize,
+}
+
+/// What the converter says it did.
+#[derive(Serialize, Deserialize, Debug, PartialEq)]
+pub struct Imported {
+    pub name: String,
+    pub written: usize,
+    /// Files of the mod that were not converted.
+    pub left: Vec<String>,
+    /// Files of the mod under names this game does not have.
+    pub extra: usize,
+    /// "codePatches", "firstChoice"
+    pub notes: Vec<String>,
+}
+
+/// Moves a converted mod from `stage` into the mods folder. An empty error: the converter said nothing usable.
+pub fn finish_import(said: &str, stage: &Path, on: &Path, off: &Path) -> Result<Imported, String> {
+    let said: serde_json::Value = serde_json::from_str(said.trim()).map_err(|_| String::new())?;
+    if let Some(error) = said["error"].as_str() {
+        return Err(error.into());
+    }
+    let done: Imported = serde_json::from_value(said).map_err(|_| String::new())?;
+    let name = &done.name;
+    if name.is_empty() || name.starts_with('.') || name.contains('/') {
+        return Err(String::new());
+    }
+    if on.join(name).exists() || off.join(name).exists() {
+        return Err("modExists".into());
+    }
+    fs::create_dir_all(on).map_err(|e| e.to_string())?;
+    fs::rename(stage.join(name), on.join(name)).map_err(|e| e.to_string())?;
+    Ok(done)
 }
 
 fn count(dir: &Path, depth: usize) -> usize {
@@ -74,6 +106,21 @@ mod tests {
         fs::create_dir_all(on.join("b")).unwrap();
         assert_eq!(set(&on, &off, "b", true), Err("modExists".into()));
         assert_eq!(set(&on, &off, "../b", true), Err("unknown".into()));
+        fs::remove_dir_all(tmp).unwrap();
+    }
+
+    #[test]
+    fn an_imported_mod_moves_into_the_mods_folder() {
+        let tmp = std::env::temp_dir().join(format!("smg-launcher-import-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let (stage, on, off) = (tmp.join("stage"), tmp.join("mods"), tmp.join("off"));
+        let said = r#"{"name":"R","written":1,"left":["a"],"extra":2,"files":["x"],"notes":[]}"#;
+        fs::create_dir_all(stage.join("R/romfs")).unwrap();
+        assert_eq!(finish_import(said, &stage, &on, &off).unwrap().written, 1);
+        assert!(on.join("R/romfs").is_dir());
+        assert_eq!(finish_import(said, &stage, &on, &off), Err("modExists".into()));
+        assert_eq!(finish_import(r#"{"error":"notZip"}"#, &stage, &on, &off), Err("notZip".into()));
+        assert_eq!(finish_import("Traceback", &stage, &on, &off), Err(String::new()));
         fs::remove_dir_all(tmp).unwrap();
     }
 }

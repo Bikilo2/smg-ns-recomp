@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <string>
 #include <iterator>
 
@@ -15,6 +16,7 @@
 #include "nxrt/config.h"
 #include "nxrt/dispatch.h"
 #include "nxrt/game.h"
+#include "nxrt/hooks.h"
 #include "nxrt/kernel.h"
 #include "nxrt/log.h"
 #include "nxrt/module.h"
@@ -139,6 +141,21 @@ const char* const kVulkan[] = {
     std::_Exit(2);
 }
 
+// The pool of the resources that stay loaded, the player's model among them, is exactly 9 MB: a mod with a bigger one
+// fills it and the game stops. sites/sites-main-*.txt: the call that makes the pool, its size in x0.
+constexpr uint64_t kStationedPool100 = 0x710023cfb8, kStationedPool120 = 0x710023a3b4, kStationedPool131 = 0x710023c214;
+
+void bigger_pool(Ctx* c, uint64_t, void*) {
+    if (c->x[0] == 0x900000) c->x[0] = 0xD00000;   // 4 MB more
+}
+
+bool has_mods(const std::string& dir) {
+    std::error_code ec;
+    for (std::filesystem::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec))
+        if (std::filesystem::is_directory(it->path() / "romfs", ec)) return true;
+    return false;
+}
+
 }  // namespace
 
 extern "C" const char* smg_rt_build_stamp(void) { return SMG_BUILD_STAMP; }
@@ -199,6 +216,8 @@ extern "C" int smg_rt_main(int argc, char** argv, const SmgModule* modules, int 
     const std::string mods = data && *data == '/' ? std::string(data) + "/SMGRecomp/mods"
                                                   : std::string(home ? home : ".") + "/.local/share/SMGRecomp/mods";
     nxrt::config_set("fs", "mods", mods.c_str());
+    if (has_mods(mods))   // without a mod the game keeps its own sizes
+        for (const uint64_t at : {kStationedPool100, kStationedPool120, kStationedPool131}) nxrt::hook_add_inline(at, bigger_pool);
     // For a crash report: the memory each register points at.
     nxrt::config_set("debug", "dump_ptrs", "96");
     // The ray surfing crash of 1.3.1: the drawing's stream pointer, one and two steps from its global, as they are then.

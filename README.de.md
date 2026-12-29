@@ -29,6 +29,8 @@ Das Spiel folgt der Oberflächensprache des Launchers (Deutsch oder Englisch). S
 
 Ein Mod ist ein Ordner in `~/.local/share/SMGRecomp/mods/` (**Mods-Ordner öffnen** im Reiter Mods des Launchers, wo sich jeder Mod abschalten lässt), der Spieldateien ersetzt: `<Modname>/romfs/` enthält Dateien unter denselben Pfaden wie im `romfs/` des Spiels. Mods gelten ab dem nächsten Start. Ändern zwei Mods dieselbe Datei, gewinnt der Ordner, der im Alphabet zuerst kommt. Das Projekt liefert keine Mods mit.
 
+**Riivolution-Mod importieren (ZIP)** in diesem Reiter wandelt einen für die Wii-Fassung gemachten Mod direkt aus der ZIP um und vergleicht dabei mit deinem eigenen Dump. Umgewandelt werden Modelle, Stimmen, Geräusche und Musik. Texte, Texturen außerhalb von Modellen, Animationen und neue Dateien nicht; der Launcher listet auf, was er ausgelassen hat. Code-Patches wirken nicht, und bietet ein Mod Auswahlen an, wird jeweils die erste genommen. Ohne Launcher: `smg/tools/import_mod.py <mod.zip> --romfs <Dump>/romfs --out <Mods-Ordner>`.
+
 ### Spielstände sichern
 
 **Spielstand sichern** auf der Seite Spielen behält eine Kopie des jetzigen Spielstands mit Datum; **Sicherung zurückspielen** holt eine zurück und behält den ersetzten Spielstand. Unter **Einstellungen → Spielstände** kann das Spiel den Spielstand außerdem alle paar Minuten kopieren, solange es läuft, und die letzten Kopien behalten.
