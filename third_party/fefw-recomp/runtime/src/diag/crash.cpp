@@ -245,7 +245,13 @@ std::string build_report(const EXCEPTION_RECORD* rec, const CONTEXT* cx, DWORD t
         out += "\n";
     }
 
-    if (save) save(out);
+    // For a real crash, what every other thread is doing, taken as early as the rest allows: in a race, the other side.
+    if (save) {
+        save(out);
+        out += "all thread stacks at the crash:\n";
+        out += diag_thread_dump();
+        save(out);
+    }
 
     // Host call stack, symbolised.
     uint64_t frames[kMaxHostFrames] = {};

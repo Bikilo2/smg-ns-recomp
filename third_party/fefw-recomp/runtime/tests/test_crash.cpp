@@ -386,6 +386,7 @@ NXTEST(child_access_violation_terminates_with_report) {
     CHECK_MSG(has(text, "writing address 0x0"), "writing address line missing");
     CHECK_MSG(has(text, "last guest function entered: f_7100001000"), "guest function not resolved");
     CHECK_MSG(has(text, "romfs:/test/a.pak"), "noted file missing");
+    CHECK_MSG(has(text, "all thread stacks at the crash"), "the other threads' stacks are missing");
     remove_temp(report);
     remove_temp(log);
 }

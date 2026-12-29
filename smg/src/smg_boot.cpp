@@ -199,6 +199,10 @@ extern "C" int smg_rt_main(int argc, char** argv, const SmgModule* modules, int 
     const std::string mods = data && *data == '/' ? std::string(data) + "/SMGRecomp/mods"
                                                   : std::string(home ? home : ".") + "/.local/share/SMGRecomp/mods";
     nxrt::config_set("fs", "mods", mods.c_str());
+    // For a crash report: the memory each register points at.
+    nxrt::config_set("debug", "dump_ptrs", "96");
+    // The ray surfing crash of 1.3.1: the drawing's stream pointer, one and two steps from its global, as they are then.
+    if (!std::strcmp(info.version, "1.3.1")) nxrt::config_set("debug", "dump_at", "0x7100916050>1,0x7100916050>2");
 
     for (int i = 0; i < count; i++) {
         const SmgModule& g = modules[i];
