@@ -570,6 +570,21 @@ fn game_resolution(chosen: &str) -> Option<&'static str> {
     }
 }
 
+/// What the runtime writes about its own crash, beside the game.
+fn crash_report(repo: &Path) -> PathBuf {
+    binary(repo).with_file_name("smg_boot_crash.txt")
+}
+
+/// An end that calls for a report: not a clean exit, and not the player stopping the game from a terminal (SIGINT) or the
+/// system ending it (SIGTERM).
+fn crashed_badly(code: Option<i32>) -> bool {
+    !matches!(code, Some(0 | 130 | 143))
+}
+
+fn exit_code(exit: &std::io::Result<std::process::ExitStatus>) -> Option<i32> {
+    exit.as_ref().ok().and_then(|e| e.code().or_else(|| e.signal().map(|s| 128 + s)))
+}
+
 fn game_command(repo: &Path, config: &Config) -> Result<Command, String> {
     let dump = Path::new(&config.dump_dir);
     game::check(dump)?;
@@ -577,6 +592,8 @@ fn game_command(repo: &Path, config: &Config) -> Result<Command, String> {
     fs::create_dir_all(&run).map_err(|e| e.to_string())?;
     let out = fs::File::create(run.join("output.txt")).map_err(|e| e.to_string())?;
     let _ = fs::remove_file(run.join("vk_trace.txt"));   // an earlier game's, which a report must not pick up
+    let crash = crash_report(repo);   // the same for its crash report, which is kept beside it
+    let _ = fs::rename(&crash, crash.with_extension("prev.txt"));
     let mut c = command(binary(repo));
     c.arg("--exefs")
         .arg(dump.join("exefs"))
@@ -649,8 +666,9 @@ fn run_game(app: AppHandle, state: Shared, report: bool) -> Result<(), String> {
     std::thread::spawn(move || {
         let exit = child.wait();
         drop(presence);
-        let code = exit.as_ref().ok().and_then(|e| e.code().or_else(|| e.signal().map(|s| 128 + s)));
-        let report = report.then(|| pack_report(&repo, save_dir(&app).ok().as_deref(), code)).and_then(Result::ok);
+        let code = exit_code(&exit);
+        // a crash is packed up at once: the next start overwrites the logs
+        let report = (report || crashed_badly(code)).then(|| pack_report(&repo, save_dir(&app).ok().as_deref(), code)).and_then(Result::ok);
         let done = GameStatus { state: "exited", code, crashed: !exit.is_ok_and(|e| e.success()), recording: false, report };
         *state.game.lock().unwrap() = done.clone();
         if config.minimize_on_play {
@@ -978,8 +996,22 @@ fn main() {
                 let repo = game::repo();
                 // the same guards as Play; when one fails the window opens instead, which says why
                 if complete(&repo, &get_config(app.handle().clone()).dump_dir) && !game::running() {
-                    if let Ok(Ok(_)) = game_command(&repo, &get_config(app.handle().clone())).map(|mut c| c.spawn()) {
-                        app.handle().exit(0);
+                    if let Ok(Ok(mut child)) = game_command(&repo, &get_config(app.handle().clone())).map(|mut c| c.spawn()) {
+                        // stays, unseen, until the game has ended: a crash still gets its report
+                        if let Some(window) = app.get_webview_window("main") {
+                            let _ = window.hide();
+                        }
+                        let app = app.handle().clone();
+                        std::thread::spawn(move || {
+                            let code = exit_code(&child.wait());
+                            if crashed_badly(code) {
+                                match pack_report(&repo, save_dir(&app).ok().as_deref(), code) {
+                                    Ok(path) => eprintln!("the game crashed; report: {path}"),
+                                    Err(e) => eprintln!("the game crashed; no report: {e}"),
+                                }
+                            }
+                            app.exit(0);
+                        });
                     }
                 }
             }
@@ -997,6 +1029,13 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_crash_gets_a_report() {
+        assert!(!crashed_badly(Some(0)) && !crashed_badly(Some(130)) && !crashed_badly(Some(143)));
+        // the runtime's own handler, a segfault, an abort, a kill, and an end nobody saw
+        assert!([Some(4), Some(139), Some(134), Some(137), None].into_iter().all(crashed_badly));
+    }
 
     #[test]
     fn the_game_follows_a_chosen_language_and_else_the_system() {

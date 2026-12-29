@@ -43,7 +43,7 @@ Die **Einrichtung** zeigt, welche Version in den gewählten Dateien steckt (1.0.
 
 ### Ein Problem melden
 
-**Bericht aufzeichnen** (unter **Spielen** und **Info**) startet das Spiel mit der Vulkan-Validierungsschicht. Spiele, bis das Problem auftritt, und schließe dann das Spiel. Das ZIP in `work/reports` (beim AppImage in `~/.local/share/SMGRecomp/app`) enthält die Logs, System, GPU und Treiber sowie **eine Kopie deines Spielstands**, damit sich das Problem nachstellen lässt; dein Benutzername wird aus den Texten entfernt. Sieh hinein, bevor du es an eine öffentliche Meldung anhängst. Um einen Spielstand aus so einem ZIP zu laden, entpacke es und nutze **Spielstände importieren** unter **Spielen**.
+Nach einem Absturz packt der Launcher so ein ZIP von selbst. **Bericht aufzeichnen** (unter **Spielen** und **Info**) startet das Spiel mit der Vulkan-Validierungsschicht. Spiele, bis das Problem auftritt, und schließe dann das Spiel. Das ZIP in `work/reports` (beim AppImage in `~/.local/share/SMGRecomp/app`) enthält die Logs, System, GPU und Treiber sowie **eine Kopie deines Spielstands**, damit sich das Problem nachstellen lässt; dein Benutzername wird aus den Texten entfernt. Sieh hinein, bevor du es an eine öffentliche Meldung anhängst. Um einen Spielstand aus so einem ZIP zu laden, entpacke es und nutze **Spielstände importieren** unter **Spielen**.
 
 ## Voraussetzungen
 

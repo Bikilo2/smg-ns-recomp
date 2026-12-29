@@ -43,7 +43,7 @@ The game can scan a `.bin` dump of your own amiibo (NTAG215; 532, 540 or 572 byt
 
 ### Reporting a problem
 
-**Record a report** (on **Play** and **About**) starts the game with the Vulkan validation layer. Play until the problem shows, then close the game. The zip in `work/reports` (inside `~/.local/share/SMGRecomp/app` for the AppImage) holds the logs, your system, GPU and driver, and **a copy of your save file**, so the problem can be reproduced; your user name is removed from the texts. Look at it before you attach it to a public issue. To load a save from such a zip, unpack it and use **Import saves** on **Play**.
+After a crash the launcher packs such a zip by itself. **Record a report** (on **Play** and **About**) starts the game with the Vulkan validation layer. Play until the problem shows, then close the game. The zip in `work/reports` (inside `~/.local/share/SMGRecomp/app` for the AppImage) holds the logs, your system, GPU and driver, and **a copy of your save file**, so the problem can be reproduced; your user name is removed from the texts. Look at it before you attach it to a public issue. To load a save from such a zip, unpack it and use **Import saves** on **Play**.
 
 ## Requirements
 

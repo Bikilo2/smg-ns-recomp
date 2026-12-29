@@ -18,7 +18,8 @@ import subprocess
 import zipfile
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-FILES = ('smg/build/run/smg_boot.log', 'smg/build/run/output.txt', 'smg/build/run/vk_trace.txt', 'work/launcher-setup.log')
+FILES = ('smg/build/run/smg_boot.log', 'smg/build/run/output.txt', 'smg/build/run/vk_trace.txt', 'work/launcher-setup.log',
+         'smg/build/cmake/smg_boot_crash.txt')
 LIMIT = 8 << 20   # of each file, its end
 
 

@@ -192,7 +192,7 @@ export const en = {
     "about.rebuildNeeded": "Set up has to run again: open Setup and press Set up. Your saves are kept.",
     "about.launcherRebuild": "The launcher itself changed but could not be built here. In launcher/ run: npm ci && npm run tauri build -- --no-bundle",
     "about.project": "Project page",
-    "about.reportHint": "Record a report: the game starts with the Vulkan validation layer. Play until the problem shows, then close it. The logs and your GPU and driver are packed into a zip in work/reports, without your user name, together with a copy of your save file. Attach it to an issue on the project page.",
+    "about.reportHint": "Record a report: the game starts with the Vulkan validation layer. Play until the problem shows, then close it. The logs and your GPU and driver are packed into a zip in work/reports, without your user name, together with a copy of your save file. Attach it to an issue on the project page. After a crash such a zip is made by itself.",
     "about.reportStarted": "The game is starting. The zip, with a copy of your save file, appears in work/reports after you close it.",
     "play.recordStarted": "The game is starting. Play until it happens again, then close it: the zip, with a copy of your save file, lands in work/reports.",
     "play.reportSaved": "Report saved:",

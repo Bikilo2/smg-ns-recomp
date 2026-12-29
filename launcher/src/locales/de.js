@@ -192,7 +192,7 @@ export const de = {
     "about.rebuildNeeded": "Das Spiel muss neu eingerichtet werden: unter Einrichtung auf Einrichten drücken. Deine Spielstände bleiben.",
     "about.launcherRebuild": "Der Launcher hat sich geändert, ließ sich hier aber nicht bauen. In launcher/ ausführen: npm ci && npm run tauri build -- --no-bundle",
     "about.project": "Projektseite",
-    "about.reportHint": "Bericht aufzeichnen: Das Spiel startet mit der Vulkan-Validierungsschicht. Spiele, bis das Problem auftritt, und schließe es dann. Die Logs sowie GPU und Treiber landen als ZIP in work/reports, ohne deinen Benutzernamen, zusammen mit einer Kopie deines Spielstands. Hänge es an eine Meldung auf der Projektseite an.",
+    "about.reportHint": "Bericht aufzeichnen: Das Spiel startet mit der Vulkan-Validierungsschicht. Spiele, bis das Problem auftritt, und schließe es dann. Die Logs sowie GPU und Treiber landen als ZIP in work/reports, ohne deinen Benutzernamen, zusammen mit einer Kopie deines Spielstands. Hänge es an eine Meldung auf der Projektseite an. Nach einem Absturz entsteht so eine ZIP-Datei von selbst.",
     "about.reportStarted": "Das Spiel startet. Das ZIP mit einer Kopie deines Spielstands liegt nach dem Beenden in work/reports.",
     "play.recordStarted": "Das Spiel startet. Spiele, bis es wieder passiert, und schließe es dann: Das ZIP mit einer Kopie deines Spielstands landet in work/reports.",
     "play.reportSaved": "Bericht gespeichert:",
