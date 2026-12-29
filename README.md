@@ -15,7 +15,7 @@
 | Progress | Boots, films play as expected, and several levels have been played; the game has not been played through |
 | Cutscenes | VP9 films decoded on the GPU (Vulkan Video, or NVDEC on NVIDIA), with libvpx on the CPU as fallback |
 | Resolution | 1920x1080, 2560x1440, 3840x2160, or wider with more in view (2560x1080, 3440x1440, 3840x1600, 32:9), or automatic for the display, under **Settings → Graphics → Resolution** |
-| Controls | First gamepad as player 1. Star pointer with the gamepad alone (click the right stick, see below) or with the mouse (left button A, right button ZR). Where the console tilts the controller to surf on a ray, the left stick steers. A controller with motion sensors (PlayStation, Switch Pro) uses them for pointing, tilting and shaking, as on the console. F11 switches full screen on and off, F3 the frame rate readout. In a window that is not 16:9 the picture gets black bars |
+| Controls | First gamepad as player 1. Star pointer with the gamepad alone (click the right stick, see below) or with the mouse (left button A, right button ZR). Where the console tilts the controller to surf on a ray, the left stick steers. A controller with motion sensors (PlayStation, Switch Pro) uses them for pointing, tilting and shaking, as on the console (not tested yet). F11 switches full screen on and off, F3 the frame rate readout. In a window that is not 16:9 the picture gets black bars |
 
 ### Playing with a gamepad only
 
