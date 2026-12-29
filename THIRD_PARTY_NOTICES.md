@@ -21,6 +21,7 @@ their path; components fetched at build time by CMake (`FetchContent`, see
 | Kenney input prompts | `third_party/fefw-recomp/runtime/assets/prompts` | CC0 |
 | nxnative (findings the runtime comments refer to) | `third_party/fefw-recomp/runtime` | **MIT** (see `LICENSE.nxnative.MIT`) |
 | miniz (inflate for 3D navigation mesh) | `third_party/miniz` | MIT (see its `LICENSE`) |
+| zlib 1.3.1, part (PNG textures; the game's own copy of its loop runs natively) | `third_party/zlib` | zlib (see its `LICENSE`) |
 | Skyrim Community Shaders (only the six-line multi-bounce AO approximation from its `package/Shaders/Common/Shading.hlsli` is derived; that formula is Jimenez et al. 2016) | `third_party/fefw-recomp/runtime/scripts/pbr_shaders/common/shading_math.glsl` | **GPL-3.0** (see the upstream `COPYING`: <https://github.com/doodlum/skyrim-community-shaders/blob/dev/COPYING>) |
 
 ## Tool sources

@@ -67,7 +67,7 @@ stage="$work/stage"; cache="$work/cache"
 payload="$stage/repo"; tools="$stage/toolchain"
 paths=(smg third_party/fefw-recomp/runtime third_party/fefw-recomp/recomp third_party/fefw-recomp/tools/tiling
        third_party/fefw-recomp/tools/textures/include third_party/fefw-recomp/tools/textures/licenses
-       third_party/fefw-recomp/LICENSE third_party/fefw-recomp/MODIFICATIONS.md third_party/miniz tools/ci
+       third_party/fefw-recomp/LICENSE third_party/fefw-recomp/MODIFICATIONS.md third_party/miniz third_party/zlib tools/ci
        licenses LICENSE LICENSE.nxnative.MIT THIRD_PARTY_NOTICES.md README.md README.de.md)
 
 stage_sources() {
@@ -183,6 +183,7 @@ check_contents() {   # check_contents <root>
     need "fefw-recomp" "$r/third_party/fefw-recomp/LICENSE"
     need "nxrecomp" "$r/third_party/nxrecomp/LICENSE"
     need "miniz" "$r/third_party/miniz/LICENSE*"
+    need "zlib" "$r/third_party/zlib/LICENSE"
     need "zig" "$t/zig/LICENSE"
     need "Python" "$t/python/lib/python3.*/LICENSE.txt"
     need "the libraries built into Python (OpenSSL and others)" "$r/licenses/python/LICENSE.openssl*"

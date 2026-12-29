@@ -8,8 +8,17 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// Replaced as a whole with every new version. Everything else in the copy (the build, work/, an unpacked dump) stays.
-const OWNED: [&str; 8] =
-    ["smg/src", "smg/sites", "smg/recomp", "smg/tools", "third_party/fefw-recomp", "third_party/miniz", "third_party/nxrecomp", "licenses"];
+const OWNED: [&str; 9] = [
+    "smg/src",
+    "smg/sites",
+    "smg/recomp",
+    "smg/tools",
+    "third_party/fefw-recomp",
+    "third_party/miniz",
+    "third_party/zlib",
+    "third_party/nxrecomp",
+    "licenses",
+];
 const STAMP: &str = "PAYLOAD-VERSION";
 /// A hash of what the game is built from; a version with the same one needs no new Set up.
 const KEY: &str = "BUILD-KEY";

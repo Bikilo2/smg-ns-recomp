@@ -24,7 +24,14 @@ if(SMG_SPLIT_RT)
 endif()
 add_subdirectory("${FEFW}/runtime" runtime)
 
-set(RT_SOURCES src/smg_boot.cpp src/vk_bridge.cpp src/movie.cpp src/pad.cpp src/picker.cpp src/pointer.cpp src/resolution.cpp src/autosave.cpp src/png.cpp)
+set(RT_SOURCES src/smg_boot.cpp src/vk_bridge.cpp src/movie.cpp src/pad.cpp src/picker.cpp src/pointer.cpp src/resolution.cpp src/autosave.cpp src/png.cpp src/inflate_fast.c
+    src/png_ahead.cpp
+    ${ROOT}/third_party/zlib/inflate.c
+    ${ROOT}/third_party/zlib/inftrees.c
+    ${ROOT}/third_party/zlib/adler32.c)
+# the part of zlib that is built in, and inflate_fast.c, which stands in for the game's copy of it: under other names
+set_source_files_properties(src/inflate_fast.c ${ROOT}/third_party/zlib/inflate.c ${ROOT}/third_party/zlib/inftrees.c
+    ${ROOT}/third_party/zlib/adler32.c PROPERTIES COMPILE_DEFINITIONS "Z_PREFIX;NO_GZIP")
 if(SMG_SPLIT_RT)
     add_library(smg_rt SHARED ${RT_SOURCES})
     set(RT smg_rt)
